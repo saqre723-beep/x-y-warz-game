@@ -1,0 +1,8 @@
+{
+  "appId": "com.xywordz.game",
+  "appName": "X Y Word Z",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#12060f"
+  }
+}
