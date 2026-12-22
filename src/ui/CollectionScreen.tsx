@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CHARACTERS, ENEMIES, ENEMY_MAP, EVOLUTIONS, PASSIVES, PASSIVE_MAP, STAGES, WEAPONS, WEAPON_MAP } from '../game/content';
+import { CHARACTERS, ENEMIES, ENEMY_MAP, EVOLUTIONS, PASSIVES, PASSIVE_MAP, RUN_ABILITIES, STAGES, WEAPONS, WEAPON_MAP } from '../game/content';
 import { audio } from '../game/audio/audio';
 import { isCharacterUnlocked, isStageUnlocked } from '../game/meta/save';
 import type { SpriteDef } from '../game/types';
@@ -7,7 +7,7 @@ import { cn } from '../utils/cn';
 import { PixelSprite, ScreenFrame, useSave } from './common';
 import HeroSprite from './HeroSprite';
 
-const TABS = ['Weapons', 'Evolutions', 'Passives', 'Enemies', 'Characters', 'Stages'] as const;
+const TABS = ['Weapons', 'Evolutions', 'Passives', 'Skills', 'Enemies', 'Characters', 'Stages'] as const;
 type Tab = (typeof TABS)[number];
 
 function Entry({ icon, picture, name, text, known, extra, animate, scale = 3 }: {
@@ -36,6 +36,7 @@ export default function CollectionScreen({ onBack }: { onBack: () => void }) {
     Weapons: `${WEAPONS.filter((w) => seen.weapons.includes(w.id)).length}/${WEAPONS.length}`,
     Evolutions: `${EVOLUTIONS.filter((e) => seen.weapons.includes(e.weapon.id)).length}/${EVOLUTIONS.length}`,
     Passives: `${PASSIVES.filter((p) => seen.passives.includes(p.id)).length}/${PASSIVES.length}`,
+    Skills: `${RUN_ABILITIES.filter((a) => seen.abilities.includes(a.id)).length}/${RUN_ABILITIES.length}`,
     Enemies: `${ENEMIES.filter((e) => seen.enemies.includes(e.id)).length}/${ENEMIES.length}`,
     Characters: `${CHARACTERS.filter((c) => isCharacterUnlocked(save, c)).length}/${CHARACTERS.length}`,
     Stages: `${STAGES.filter((s) => seen.stages.includes(s.id)).length}/${STAGES.length}`,
@@ -98,6 +99,8 @@ export default function CollectionScreen({ onBack }: { onBack: () => void }) {
           PASSIVES.map((p) => (
             <Entry key={p.id} icon={p.icon} name={p.name} text={p.description} known={seen.passives.includes(p.id)} />
           ))}
+        {tab === 'Skills' &&
+          RUN_ABILITIES.map((a) => <Entry key={a.id} icon={a.icon} name={a.name} text={a.description} known={seen.abilities.includes(a.id)} />)}
         {tab === 'Enemies' &&
           ENEMIES.map((e) => (
             <Entry

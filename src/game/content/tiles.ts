@@ -138,6 +138,12 @@ export function paintSiq(g: G, size: number, rng: Rng) {
   }
 }
 
+/** Wading through the carved channels slows heroes down a little. */
+export const siqWater = (x: number) => {
+  const tx = ((x % 384) + 384) % 384;
+  return (tx > 72 && tx < 84) || (tx > 280 && tx < 292) ? 0.7 : 1;
+};
+
 const RUNES = [
   ['.x.x.', '.x.x.', '..x..', '..x..', '.xxx.', '.....'],
   ['x...x', '.x.x.', '..x..', '.x.x.', 'x...x', '.....'],

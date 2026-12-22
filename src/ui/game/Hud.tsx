@@ -1,16 +1,18 @@
-import { PASSIVE_MAP, WEAPON_MAP } from '../../game/content';
+import { PASSIVE_MAP, RUN_ABILITY_MAP, WEAPON_MAP } from '../../game/content';
+import { MAX_RUN_ABILITIES } from '../../game/constants';
 import type { Settings } from '../../game/meta/save';
-import type { HudState, SlotView, SpriteDef } from '../../game/types';
+import type { ActionId, HudState, SlotView, SpriteDef } from '../../game/types';
 import { formatTime } from '../../game/util';
 import { cn } from '../../utils/cn';
 import { PixelSprite } from '../common';
 import { UI } from '../icons';
 import { setSetting } from '../SettingsScreen';
+import ActionButtons from './ActionButtons';
 
-function Slot({ item, icon }: { item?: SlotView; icon?: SpriteDef }) {
+function Slot({ item, icon, skill }: { item?: SlotView; icon?: SpriteDef; skill?: boolean }) {
   const maxed = item && item.level >= item.max;
   return (
-    <div className={cn('hud-slot', maxed && 'hud-slot-max', item?.evolved && 'hud-slot-evo')}>
+    <div className={cn('hud-slot', skill && 'hud-slot-skill', maxed && 'hud-slot-max', item?.evolved && 'hud-slot-evo')}>
       {icon && <PixelSprite def={icon} scale={1.5} />}
       {item && !item.evolved && <span className="hud-slot-level">{item.level}</span>}
     </div>
@@ -33,7 +35,9 @@ function HudButton({ icon, label, onClick }: { icon: SpriteDef; label: string; o
   );
 }
 
-export default function Hud({ hud, settings, onPause, onLab }: { hud: HudState; settings: Settings; onPause: () => void; onLab: () => void }) {
+export default function Hud({ hud, settings, onPause, onLab, onAction }: {
+  hud: HudState; settings: Settings; onPause: () => void; onLab: () => void; onAction: (a: ActionId) => void;
+}) {
   const xp = Math.min(100, (hud.xp / hud.xpNeed) * 100);
   const right = settings.buttonsSide === 'right';
   // Last ten seconds before the final boss.
@@ -50,6 +54,9 @@ export default function Hud({ hud, settings, onPause, onLab }: { hud: HudState; 
             <div className="hud-xp-fill" style={{ width: `${xp}%` }} />
             <span className="absolute inset-0 flex items-center justify-end pr-2 text-[10px]">LV {hud.level}</span>
           </div>
+          <div className={cn('hud-overdrive ui-scale mx-1', hud.overdrive.charge >= 1 && 'hud-overdrive-full', hud.overdrive.active > 0 && 'hud-overdrive-active')}>
+            <div style={{ width: `${(hud.overdrive.active > 0 ? hud.overdrive.active : hud.overdrive.charge) * 100}%` }} />
+          </div>
 
           <div className={cn('mt-1.5 flex items-start justify-between gap-2 px-1.5', !right && 'flex-row-reverse')}>
             <div className="ui-scale flex flex-col gap-[3px]">
@@ -63,11 +70,26 @@ export default function Hud({ hud, settings, onPause, onLab }: { hud: HudState; 
                   <Slot key={i} item={hud.passives[i]} icon={hud.passives[i] && PASSIVE_MAP.get(hud.passives[i].id)?.icon} />
                 ))}
               </div>
+              <div className="flex gap-[2px]" title="Tactical skills">
+                {Array.from({ length: MAX_RUN_ABILITIES }, (_, i) => (
+                  <Slot key={i} skill item={hud.abilities[i]} icon={hud.abilities[i] && RUN_ABILITY_MAP.get(hud.abilities[i].id)?.icon} />
+                ))}
+              </div>
             </div>
 
             <div className={cn('ui-scale flex flex-col gap-1', right ? 'items-end' : 'items-start')}>
               <div className="flex gap-1">
                 {settings.testLab && <HudButton icon={UI.flask} label="Test Lab" onClick={onLab} />}
+                <button
+                  type="button"
+                  aria-pressed={settings.autoCast}
+                  title="Auto-cast special and Overdrive"
+                  onClick={() => setSetting('autoCast', !settings.autoCast)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  className={cn('hud-button pointer-events-auto text-[10px]', settings.autoCast ? 'hud-button-on' : 'text-[#b0806c]')}
+                >
+                  AUTO
+                </button>
                 <HudButton icon={settings.music ? UI.music : UI.musicOff} label="Toggle music" onClick={() => setSetting('music', !settings.music)} />
                 <HudButton icon={settings.sfx ? UI.sound : UI.soundOff} label="Toggle sound effects" onClick={() => setSetting('sfx', !settings.sfx)} />
                 <HudButton icon={UI.pause} label="Pause" onClick={onPause} />
@@ -100,6 +122,8 @@ export default function Hud({ hud, settings, onPause, onLab }: { hud: HudState; 
               </div>
             )}
           </div>
+
+          {!hud.modal && <ActionButtons hud={hud} settings={settings} onAction={onAction} />}
 
           {countdown > 0 && (
             <div key={countdown} className="pop-in absolute inset-x-0 top-[64%] text-center">

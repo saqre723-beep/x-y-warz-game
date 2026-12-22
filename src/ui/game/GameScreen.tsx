@@ -53,6 +53,7 @@ export default function GameScreen({ config, blocked, onExit, onRetry }: {
           <Hud
             hud={hud}
             settings={settings}
+            onAction={(a) => game.trigger(a)}
             onPause={() => {
               setLabOpen(false);
               game.togglePause();

@@ -7,11 +7,13 @@ import { drawGlow, pixelRing } from '../art/draw';
 import { ctx2d, getSprite, makeCanvas } from '../art/sprites';
 import { TAU, hash2, mulberry32 } from '../util';
 import { CORE_PICKUPS } from '../content';
-import { HERO_H, drawHero } from '../sprites';
+import { MARK_SPRITE } from '../content/art';
+import { drawHero, heroMetrics } from '../sprites';
 import type { Game } from './Game';
 
 const GROUND_SIZE = 384;
 const DECOR_CELL = 72;
+const GHOST_SIZE = 88;
 
 interface Mote {
   x: number;
@@ -160,6 +162,13 @@ export class Renderer {
       g.fillStyle = 'rgba(100,185,255,0.12)';
       g.fillRect(0, 0, W, H);
     }
+    if (game.abilities.overdriveActive) {
+      // Warm rose-gold light, pulsing with the faster music.
+      g.globalAlpha = 0.11 + Math.abs(Math.sin(game.time * 7)) * (settings.flashFx ? 0.06 : 0);
+      g.fillStyle = '#ffa070';
+      g.fillRect(0, 0, W, H);
+      g.globalAlpha = 1;
+    }
     g.drawImage(this.vignette, 0, 0);
     if (settings.flashFx && game.flashAlpha > 0.01) {
       g.globalAlpha = game.flashAlpha;
@@ -253,6 +262,8 @@ export class Renderer {
       g.fillRect(Math.round(e.x - w * 0.3), Math.round(e.y + (size.h * e.scale) / 2 - 2 + (e.def.flying ? 3 : 0)), Math.round(w * 0.6), 2);
     }
     for (const e of vis) this.drawEnemy(e);
+    this.drawStatus(vis);
+    this.drawGhosts();
     // The hero always draws on top so the shemagh stays visible inside a swarm.
     this.drawPlayer();
   }
@@ -285,19 +296,113 @@ export class Renderer {
     }
   }
 
+  private marks = new Map<number, HTMLCanvasElement>();
+
+  /** Lock-on brackets pre-scaled per enemy size, so marking a whole horde stays cheap. */
+  private markImage(size: number): HTMLCanvasElement {
+    let c = this.marks.get(size);
+    if (!c) {
+      c = makeCanvas(size, size);
+      ctx2d(c).drawImage(getSprite(MARK_SPRITE).frames[0], 0, 0, size, size);
+      this.marks.set(size, c);
+    }
+    return c;
+  }
+
+  /** Lock-on brackets and stun stars. */
+  private drawStatus(vis: Enemy[]) {
+    const { g, game } = this;
+    const pulse = Math.floor(game.time * 6) % 2;
+    for (const e of vis) {
+      if (e.mark > 0) {
+        const s = Math.max(15, Math.round(e.radius * 2.6)) + pulse * 2;
+        g.drawImage(this.markImage(s), Math.round(e.x - s / 2), Math.round(e.y - s / 2));
+      }
+      if (e.stun > 0) {
+        g.fillStyle = '#ffe95a';
+        for (let i = 0; i < 3; i++) {
+          const a = game.time * 7 + (i / 3) * TAU;
+          g.fillRect(Math.round(e.x + Math.cos(a) * (e.radius + 1)) - 1, Math.round(e.y - e.radius * 1.5 + Math.sin(a) * 2) - 1, 2, 2);
+        }
+      }
+    }
+  }
+
+  /** Each silhouette is painted once onto its own small canvas, then only blitted. */
+  private drawGhosts() {
+    const { g, game } = this;
+    for (const gh of game.ghosts) {
+      if (gh.t <= 0) continue;
+      gh.img ??= makeCanvas(GHOST_SIZE, GHOST_SIZE);
+      if (gh.fresh) {
+        gh.fresh = false;
+        const c = ctx2d(gh.img);
+        c.clearRect(0, 0, GHOST_SIZE, GHOST_SIZE);
+        const pose = { facing: gh.facing, frame: gh.frame, time: game.time, windX: game.player.windX, windY: game.player.windY, hairX: game.player.hairX, hairY: game.player.hairY };
+        drawHero(c, game.character, GHOST_SIZE / 2, GHOST_SIZE / 2, pose, { tint: gh.color, outline: gh.color });
+      }
+      g.globalAlpha = Math.max(0, gh.t / 0.28) * 0.55;
+      g.drawImage(gh.img, Math.round(gh.x) - GHOST_SIZE / 2, Math.round(gh.y) - GHOST_SIZE / 2);
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** Rising embers and a pulsing ring for the newest colored buff. */
+  private drawAura(m: { w: number; h: number }) {
+    const { g, game } = this;
+    const buff = [...game.buffs].reverse().find((b) => b.color);
+    if (!buff) return;
+    const p = game.player;
+    const color = buff.color!;
+    const fade = Math.min(1, buff.left * 2);
+    this.glow(p.x, p.y, color, 34 + Math.sin(game.time * 10) * 4, 0.9 * fade);
+    const feet = p.y + m.h / 2 - 2;
+    g.globalAlpha = 0.8 * fade;
+    for (let i = 0; i < 12; i++) {
+      const k = (game.time * 1.6 + i * 0.283) % 1;
+      const x = p.x + Math.sin(i * 2.1 + game.time * 2) * (m.w * 0.62) * (1 - k * 0.4);
+      g.fillStyle = i % 3 ? color : '#fff6d0';
+      const size = k < 0.5 ? 2 : 1;
+      g.fillRect(Math.round(x), Math.round(feet - k * (m.h + 6)), size, size + 1);
+    }
+    pixelRing(g, p.x, feet, m.w * 0.75 + Math.sin(game.time * 8) * 1.5, color, 1, 3, game.time * 3);
+    g.globalAlpha = 1;
+  }
+
   private drawPlayer() {
     const { g, game } = this;
     const p = game.player;
+    const m = heroMetrics(game.character);
     if (p.iframes > 0.4 && Math.floor(game.time * 14) % 2 === 0) return;
     this.glow(p.x, p.y, '#c86a3a', 52, 0.3);
+    this.drawAura(m);
     const tint = p.hurt > 0 && game.settings.flashFx ? 'rgba(255,60,80,0.75)' : undefined;
     const frame = p.moving ? Math.floor(p.anim / 0.13) % 2 : 0;
+    const hop = p.hop ? Math.sin((p.hop.t / p.hop.seconds) * Math.PI) * p.hop.height : 0;
+    const shadow = m.w * (0.78 - hop * 0.01);
     g.fillStyle = 'rgba(0,0,0,0.45)';
-    g.fillRect(Math.round(p.x - 6), Math.round(p.y + HERO_H / 2 - 1), 12, 2);
+    g.fillRect(Math.round(p.x - shadow / 2), Math.round(p.y + m.h / 2 - 1), Math.round(shadow), 2);
     g.globalAlpha = game.dyingAlpha;
-    const pose = { facing: p.facing, frame, time: game.time, windX: p.windX, windY: p.windY };
-    drawHero(g, game.character, p.x, p.y - (frame === 1 ? 1 : 0), pose, { tint });
+    const pose = {
+      facing: p.facing, frame, time: game.time, windX: p.windX, windY: p.windY - (hop > 0 ? 0.5 : 0), hairX: p.hairX, hairY: p.hairY, gleam: p.gleam,
+    };
+    drawHero(g, game.character, p.x, p.y - hop - (frame === 1 ? 1 : 0), pose, { tint });
+    if (p.gleam > 0 && game.character.glasses) this.glow(p.x + p.facing * 2, p.y - m.h * 0.15, '#bffbff', 22, Math.min(1, p.gleam * 1.5));
     g.globalAlpha = 1;
+    // Shield Ward plates orbit the hero, one per absorbed hit.
+    for (let i = 0; i < game.wards; i++) {
+      const a = game.time * 2.4 + (i / game.wards) * TAU;
+      const x = Math.round(p.x + Math.cos(a) * (m.w * 0.75 + 6));
+      const y = Math.round(p.y + Math.sin(a) * (m.h * 0.35 + 4));
+      this.glow(x, y, '#ffce54', 10, 0.8);
+      g.fillStyle = '#3a1810';
+      g.fillRect(x - 3, y - 4, 6, 8);
+      g.fillStyle = '#ffce54';
+      g.fillRect(x - 2, y - 3, 4, 5);
+      g.fillRect(x - 1, y + 2, 2, 1);
+      g.fillStyle = '#7fe9ff';
+      g.fillRect(x - 1, y - 2, 2, 2);
+    }
   }
 
   private drawPlayerBar() {
@@ -305,7 +410,7 @@ export class Renderer {
     const p = game.player;
     const w = 18;
     const x = Math.round(p.x - w / 2);
-    const y = Math.round(p.y + 14);
+    const y = Math.round(p.y + heroMetrics(game.character).h / 2 + 3);
     const ratio = Math.max(0, p.hp / p.maxHp);
     g.fillStyle = '#05020a';
     g.fillRect(x - 1, y - 1, w + 2, 4);

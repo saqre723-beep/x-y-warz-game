@@ -6,6 +6,7 @@ export const PLAYER_RADIUS = 5;
 
 export const MAX_WEAPONS = 6;
 export const MAX_PASSIVES = 6;
+export const MAX_RUN_ABILITIES = 2;
 
 export const MAX_ENEMIES = 480;
 export const MAX_PROJECTILES = 600;

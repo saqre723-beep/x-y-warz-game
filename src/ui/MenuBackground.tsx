@@ -3,7 +3,7 @@ import { CHARACTERS, PROPS } from '../game/content';
 import { drawGlow } from '../game/art/draw';
 import { ctx2d, getSprite } from '../game/art/sprites';
 import { paintTreasury } from '../game/art/treasury';
-import { drawHero } from '../game/sprites';
+import { drawHero, heroMetrics } from '../game/sprites';
 import { hash2 } from '../game/util';
 
 /** Animated Al-Khazneh vista. The chosen hero stands in the wind on the title screen. */
@@ -83,7 +83,11 @@ export default function MenuBackground({ heroId, dimmed }: { heroId: string; dim
         drawGlow(g, hx, feet - 30, '#c85a2a', 52, 0.45);
         g.globalCompositeOperation = 'source-over';
         const gust = Math.sin(t * 0.7) * 0.2 + Math.sin(t * 1.9) * 0.08;
-        drawHero(g, hero, hx, feet - 11 * scale + 1, { facing: 1, frame: 0, time: t, windX: -0.72 + gust, windY: 0 }, { scale });
+        const m = heroMetrics(hero);
+        const lag = Math.sin(t * 0.7 - 0.6) * 0.2 + Math.sin(t * 1.9 - 0.8) * 0.12;
+        drawHero(g, hero, hx, feet - (m.h - Math.round(m.h / 2)) * scale, {
+          facing: 1, frame: 0, time: t, windX: -0.72 + gust, windY: 0, hairX: -0.72 + lag, hairY: 0,
+        }, { scale });
       }
 
       for (let i = 0; i < 44; i++) {

@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { CHARACTERS } from '../game/content';
 import { saveStore, type Settings } from '../game/meta/save';
 import { cn } from '../utils/cn';
+import { unlockAll, unlockHeroes } from './cheats';
 import { PxButton, ScreenFrame, Toggle, useSave } from './common';
 
 export const setSetting = <K extends keyof Settings>(key: K, value: Settings[K]) =>
@@ -25,6 +27,7 @@ function Slider({ label, value, min, max, onChange }: {
 export default function SettingsScreen({ onBack }: { onBack: () => void }) {
   const { settings } = useSave();
   const [confirm, setConfirm] = useState(false);
+  const [note, setNote] = useState('');
 
   return (
     <ScreenFrame title="SETTINGS" onBack={onBack}>
@@ -63,11 +66,34 @@ export default function SettingsScreen({ onBack }: { onBack: () => void }) {
         </section>
 
         <section className="px-panel md:col-span-2">
+          <h2 className="mb-1 text-[15px] text-[#8ef2ff]">ABILITIES</h2>
+          <div className="grid gap-x-6 md:grid-cols-2">
+            <Toggle label="Auto-cast abilities" value={settings.autoCast} onChange={(v) => setSetting('autoCast', v)} />
+            <Slider label="Button size" value={settings.buttonSize} min={0.7} max={1.4} onChange={(v) => setSetting('buttonSize', v)} />
+            <p className="text-[10px] leading-relaxed text-[#b0806c]">
+              ON fires your special and Petra Overdrive by themselves when foes are close. Dash stays manual. Keys: Q or Space, Shift, E.
+            </p>
+            <Slider label="Button opacity" value={settings.buttonOpacity} min={0.3} max={1} onChange={(v) => setSetting('buttonOpacity', v)} />
+          </div>
+        </section>
+
+        <section className="px-panel md:col-span-2">
           <Toggle label="Test Lab (dev / mod sandbox)" value={settings.testLab} onChange={(v) => setSetting('testLab', v)} />
           <p className="text-[10px] text-[#b0806c]">
             Adds a TEST LAB button on the title screen and a LAB button during runs: unlock everything, level up, spawn chests
-            and bosses, give any weapon or evolution, invincibility and more.
+            and bosses, reset cooldowns, fill Overdrive, preview heroes, give any weapon, evolution or tactical skill, and more.
           </p>
+          {settings.testLab && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
+              <PxButton small variant="gold" onClick={() => { unlockHeroes(); setNote(`All ${CHARACTERS.length} heroes unlocked`); }}>
+                UNLOCK ALL {CHARACTERS.length} HEROES
+              </PxButton>
+              <PxButton small variant="dark" onClick={() => { unlockAll(); setNote('Everything unlocked (+10,000 gold)'); }}>
+                UNLOCK EVERYTHING
+              </PxButton>
+              <span className="text-[#8ef2ff]">{note}</span>
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-[#6a3634] pt-2 text-[10px]">
             <span className="text-[#ff9ab0]">{confirm ? 'Erase all gold, unlocks and stats?' : ''}</span>
             <PxButton

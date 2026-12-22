@@ -2,7 +2,8 @@
  * Content registry. The engine and UI only read content through this file, so adding an entry
  * to any array in `content/` is all it takes. `validateContent` warns about broken id references.
  */
-import type { CharacterDef, EnemyDef, EvolutionDef, PassiveDef, PickupDef, PowerUpDef, PropDef, StageDef, WeaponDef } from '../types';
+import type { AbilityDef, CharacterDef, EnemyDef, EvolutionDef, PassiveDef, PickupDef, PowerUpDef, PropDef, RunAbilityDef, StageDef, WeaponDef } from '../types';
+import { ABILITIES } from './abilities';
 import { CHARACTERS } from './characters';
 import { ENEMIES } from './enemies';
 import { EVOLUTIONS } from './evolutions';
@@ -10,11 +11,12 @@ import { PASSIVES } from './passives';
 import { CORE_PICKUPS, PICKUPS } from './pickups';
 import { POWERUPS } from './powerups';
 import { PROPS } from './props';
+import { RUN_ABILITIES } from './runAbilities';
 import { SHEMAGH_STYLES } from './shemagh';
 import { STAGES } from './stages';
 import { WEAPONS } from './weapons';
 
-export { CHARACTERS, CORE_PICKUPS, ENEMIES, EVOLUTIONS, PASSIVES, PICKUPS, POWERUPS, PROPS, STAGES, WEAPONS };
+export { ABILITIES, RUN_ABILITIES, CHARACTERS, CORE_PICKUPS, ENEMIES, EVOLUTIONS, PASSIVES, PICKUPS, POWERUPS, PROPS, STAGES, WEAPONS };
 
 for (const evo of EVOLUTIONS) evo.weapon.evolved = true;
 
@@ -31,6 +33,9 @@ export const POWERUP_MAP = byId<PowerUpDef>(POWERUPS);
 export const PICKUP_MAP = byId<PickupDef>(PICKUPS);
 export const PROP_MAP = byId<PropDef>(PROPS);
 
+export const ABILITY_MAP = byId<AbilityDef>(ABILITIES);
+export const RUN_ABILITY_MAP = byId<RunAbilityDef>(RUN_ABILITIES);
+
 export const evolutionFor = (weaponId: string): EvolutionDef | undefined => EVOLUTIONS.find((e) => e.base === weaponId);
 
 export function validateContent(): void {
@@ -44,6 +49,7 @@ export function validateContent(): void {
   }
   for (const c of CHARACTERS) {
     need(WEAPON_MAP, c.weapon, `character ${c.id}`);
+    need(ABILITY_MAP, c.special, `character ${c.id} special`);
     if (!SHEMAGH_STYLES[c.shemagh.style]) problems.push(`character ${c.id}: unknown shemagh style "${c.shemagh.style}"`);
   }
   for (const [role, id] of Object.entries(CORE_PICKUPS)) need(PICKUP_MAP, id, `CORE_PICKUPS.${role}`);

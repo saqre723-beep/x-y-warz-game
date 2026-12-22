@@ -13,9 +13,13 @@ export interface Settings {
   showJoystick: boolean;
   buttonsSide: 'right' | 'left';
   testLab: boolean;
+  /** Fire the special and Overdrive automatically when foes are near. */
+  autoCast: boolean;
+  buttonSize: number;
+  buttonOpacity: number;
 }
 
-export type SeenKind = 'weapons' | 'passives' | 'enemies' | 'stages';
+export type SeenKind = 'weapons' | 'passives' | 'enemies' | 'stages' | 'abilities';
 
 export interface SaveData {
   gold: number;
@@ -39,7 +43,7 @@ const defaults = (): SaveData => ({
   unlockedCharacters: [],
   unlockedStages: [],
   clearedStages: [],
-  seen: { weapons: [], passives: [], enemies: [], stages: [] },
+  seen: { weapons: [], passives: [], enemies: [], stages: [], abilities: [] },
   lifetime: { kills: 0, bestTime: 0, bestLevel: 0, bossKills: 0, victories: 0, chests: 0, gold: 0, runs: 0, evolutions: 0 },
   settings: {
     music: true,
@@ -52,6 +56,9 @@ const defaults = (): SaveData => ({
     showJoystick: true,
     buttonsSide: 'right',
     testLab: false,
+    autoCast: false,
+    buttonSize: 1,
+    buttonOpacity: 0.9,
   },
   lastCharacter: CHARACTERS[0].id,
   lastStage: STAGES[0].id,

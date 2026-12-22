@@ -4,7 +4,7 @@
  */
 import type { StageDef, Wave } from '../types';
 import { DEIR_MUSIC, KHAZNEH_MUSIC, SIQ_MUSIC } from './music';
-import { DEIR_DECOR, KHAZNEH_DECOR, KHAZNEH_OVERLAY, SIQ_DECOR, SIQ_OVERLAY, bloodMoonSky, paintDeir, paintKhazneh, paintSiq } from './tiles';
+import { DEIR_DECOR, KHAZNEH_DECOR, KHAZNEH_OVERLAY, SIQ_DECOR, SIQ_OVERLAY, bloodMoonSky, paintDeir, paintKhazneh, paintSiq, siqWater } from './tiles';
 
 const wave = (at: number, pool: [string, number][], interval: number, batch: number, min: number): Wave => ({
   at,
@@ -86,6 +86,7 @@ export const STAGES: StageDef[] = [
     props: [['lantern', 4], ['amphora', 3], ['brazier', 1]],
     ambient: { kind: 'ash', colors: ['#d8a070', '#a86a52', '#f0c890'], count: 50 },
     overlay: SIQ_OVERLAY,
+    terrain: siqWater,
     music: SIQ_MUSIC,
     hpScale: 1.2,
     duration: 900,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ALL_WEAPONS, CORE_PICKUPS, PASSIVES, PASSIVE_MAP, PICKUP_MAP, WEAPON_MAP } from '../../game/content';
+import { ALL_WEAPONS, CORE_PICKUPS, PASSIVES, PASSIVE_MAP, PICKUP_MAP, RUN_ABILITY_MAP, WEAPON_MAP } from '../../game/content';
 import { audio } from '../../game/audio/audio';
 import type { ChestReward, Modal, SpriteDef } from '../../game/types';
 import { cn } from '../../utils/cn';
@@ -10,10 +10,12 @@ const rewardIcon = (r: ChestReward): SpriteDef =>
     ? (PICKUP_MAP.get(CORE_PICKUPS.gold)!.spriteFor?.(50) ?? PICKUP_MAP.get(CORE_PICKUPS.gold)!.sprite)
     : r.kind === 'passive'
       ? PASSIVE_MAP.get(r.id!)!.icon
-      : WEAPON_MAP.get(r.id!)!.icon;
+      : r.kind === 'ability'
+        ? RUN_ABILITY_MAP.get(r.id!)!.icon
+        : WEAPON_MAP.get(r.id!)!.icon;
 
 const rewardName = (r: ChestReward) =>
-  r.kind === 'gold' ? 'Gold' : r.kind === 'passive' ? PASSIVE_MAP.get(r.id!)!.name : WEAPON_MAP.get(r.id!)!.name;
+  r.kind === 'gold' ? 'Gold' : r.kind === 'passive' ? PASSIVE_MAP.get(r.id!)!.name : r.kind === 'ability' ? RUN_ABILITY_MAP.get(r.id!)!.name : WEAPON_MAP.get(r.id!)!.name;
 
 function Confetti() {
   const bits = useMemo(

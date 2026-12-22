@@ -639,8 +639,7 @@ export function frostAura(o: { color: string; inner: string; radius: number }): 
       w.state.tick = s.hitDelay || 0.35;
       for (const e of api.inRadius(api.player.x, api.player.y, radius)) {
         const c = critRoll(api, s);
-        e.slowTime = 0.7;
-        e.slowFactor = 0.4;
+        api.slow(e, 0.4, 0.7);
         if (!e.boss && api.rand() < 0.08) e.freeze = Math.max(e.freeze, 1);
         api.damage(e, c.amount, { weapon: w, crit: c.crit, quiet: true });
       }

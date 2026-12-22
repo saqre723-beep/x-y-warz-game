@@ -1,5 +1,5 @@
 /* Cache-first service worker: the game is a single HTML file plus a few static assets. */
-const CACHE = 'xywordz-petra-v1';
+const CACHE = 'xywordz-petra-v2';
 const ASSETS = ['./', './index.html', './manifest.json', './icons/icon.svg', './icons/icon-maskable.svg', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

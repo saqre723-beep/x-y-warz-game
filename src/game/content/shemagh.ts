@@ -102,6 +102,27 @@ export const SHEMAGH_STYLES: Record<string, ShemaghStyle> = {
     ],
     tails: [{ x: 4, y: 9, length: 8, width: 3 }],
   },
+  /** Short cap of cloth with two extra-long, light tails (small, fast heroes). */
+  scout: {
+    rows: [
+      '.....wwwwww.....',
+      '....wwwwwwww....',
+      '...AAaAAAaAAA...',
+      '...wwwwwwwwww...',
+      '...AAAaAAAaAA...',
+      '..wwwwwwwwwwww..',
+      '..swwkkkkkkkww..',
+      '..swwkkekkekww..',
+      '..swwkkkkkkkww..',
+      '..swwwkkkkkwww..',
+      '..sswwwkkkwww...',
+      '...fsfwwwwf.....',
+    ],
+    tails: [
+      { x: 3, y: 8, length: 25, width: 3 },
+      { x: 2, y: 10, length: 19, width: 3 },
+    ],
+  },
   /** Classic drape with brass goggles over the eyes. */
   goggles: {
     rows: [

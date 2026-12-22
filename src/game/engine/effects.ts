@@ -53,9 +53,9 @@ export class Particles {
   }
 }
 
-export type NumberKind = 'hit' | 'crit' | 'hurt' | 'heal';
+export type NumberKind = 'hit' | 'crit' | 'hurt' | 'heal' | 'dodge';
 
-const NUMBER_COLORS: Record<NumberKind, string> = { hit: '#ffffff', crit: '#ffd23a', hurt: '#ff4a5a', heal: '#5aff8a' };
+const NUMBER_COLORS: Record<NumberKind, string> = { hit: '#ffffff', crit: '#ffd23a', hurt: '#ff4a5a', heal: '#5aff8a', dodge: '#7ff6ff' };
 const textCache = new Map<string, HTMLCanvasElement>();
 
 function numberSprite(text: string, kind: NumberKind): HTMLCanvasElement {
@@ -86,9 +86,12 @@ export class DamageNumbers {
   private cursor = 0;
 
   add(x: number, y: number, value: number, kind: NumberKind) {
+    this.addText(x, y, kind === 'heal' ? `+${Math.round(value)}` : String(Math.round(value)), kind);
+  }
+
+  addText(x: number, y: number, text: string, kind: NumberKind) {
     const n = this.items[this.cursor];
     this.cursor = (this.cursor + 1) % this.items.length;
-    const text = kind === 'heal' ? `+${Math.round(value)}` : String(Math.round(value));
     n.img = numberSprite(text, kind);
     n.x = x + (Math.random() * 8 - 4);
     n.y = y;

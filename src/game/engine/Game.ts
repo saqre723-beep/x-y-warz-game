@@ -3,7 +3,7 @@
  * snapshot (HudState) to React ~12 times per second. Content talks to it through GameAPI.
  */
 import type {
-  CharacterDef, DamageOpts, EffectSpec, Enemy, EnemyBeamSpec, EnemyShotSpec, GameAPI, HudState, Modal, PassiveDef, PickupDef, PlayerStats,
+  ActionId, CharacterDef, DamageOpts, EffectSpec, Enemy, EnemyBeamSpec, EnemyShotSpec, GameAPI, HudState, Modal, PassiveDef, PickupDef, PlayerStats,
   PlayerView, Projectile, ProjectileSpec, PropDef, Rect, RunConfig, RunMode, RunResult, SfxName, SpawnOpts, StageDef,
   StatKey, StatMods, WeaponInstance, WeaponStats,
 } from '../types';
@@ -14,27 +14,63 @@ import {
 import {
   CHARACTERS, CHARACTER_MAP, CORE_PICKUPS, ENEMY_MAP, EVOLUTIONS, PICKUP_MAP, POWERUPS, PROP_MAP, STAGES, STAGE_MAP, WEAPON_MAP,
 } from '../content';
+import { OVERDRIVE } from '../content/abilities';
 import { chase } from '../content/enemyAI';
 import { BOSS_MUSIC } from '../content/music';
 import { pixelRing } from '../art/draw';
 import { audio } from '../audio/audio';
 import { markSeen, recordProgress, saveStore, type Settings } from '../meta/save';
 import { range, weightedPick } from '../util';
+import { AbilityController } from './abilityController';
 import { Director } from './director';
 import { DamageNumbers, Particles } from './effects';
 import { Input } from './input';
 import { Renderer } from './renderer';
 import { SpatialHash } from './spatialHash';
-import { applyChoice, grantPassive, grantWeapon, maxWeaponLevel, openTreasure, rollChoices } from './upgrades';
+import { applyChoice, grantPassive, grantRunAbility, grantWeapon, maxWeaponLevel, openTreasure, rollChoices } from './upgrades';
 
 export interface Player extends PlayerView {
   iframes: number;
   /** Smoothed cloth wind (opposite to movement) for the shemagh tails. */
   windX: number;
   windY: number;
+  /** Springy wind for long hair: lags behind the cloth and overshoots. */
+  hairX: number;
+  hairY: number;
+  hairVX: number;
+  hairVY: number;
   hurt: number;
   anim: number;
   moving: boolean;
+  /** Invulnerable seconds from abilities (no blinking). */
+  guard: number;
+  /** Shove velocity from elites and bosses. */
+  kx: number;
+  ky: number;
+  dash: { vx: number; vy: number; t: number } | null;
+  hop: { t: number; seconds: number; height: number } | null;
+  spin: number;
+  gleam: number;
+}
+
+export interface Buff {
+  id: string;
+  left: number;
+  seconds: number;
+  mods: StatMods;
+  color?: string;
+}
+
+/** Fading hero silhouette left by dashes and spins; the renderer paints `img` once. */
+export interface Ghost {
+  x: number;
+  y: number;
+  t: number;
+  color: string;
+  facing: number;
+  frame: number;
+  fresh: boolean;
+  img: HTMLCanvasElement | null;
 }
 
 export interface Pickup {
@@ -97,7 +133,8 @@ export interface PassiveInstance {
 
 const STAT_KEYS: StatKey[] = [
   'might', 'area', 'projSpeed', 'duration', 'amount', 'cooldown', 'moveSpeed', 'maxHp', 'armor', 'regen', 'magnet',
-  'luck', 'growth', 'greed', 'revival', 'reroll', 'skip', 'banish', 'crit', 'burn',
+  'luck', 'growth', 'greed', 'revival', 'reroll', 'skip', 'banish', 'crit', 'burn', 'attackSpeed', 'evasion',
+  'knockResist', 'slowResist',
 ];
 const emptyStats = () => Object.fromEntries(STAT_KEYS.map((k) => [k, 0])) as PlayerStats;
 
@@ -112,7 +149,7 @@ const GEM_SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 export class Game implements GameAPI {
   readonly config: RunConfig;
   readonly stage: StageDef;
-  readonly character: CharacterDef;
+  character: CharacterDef;
   mode: RunMode;
   readonly duration: number;
   readonly timeScale: number;
@@ -120,7 +157,7 @@ export class Game implements GameAPI {
 
   time = 0;
   private frame = 0;
-  readonly player: Player;
+  player: Player;
   stats: PlayerStats = emptyStats();
   readonly view: Rect = { x: 0, y: 0, w: 480, h: 270 };
   settings: Settings;
@@ -138,6 +175,15 @@ export class Game implements GameAPI {
   shots: EnemyShot[] = [];
   private shotPool: EnemyShot[] = [];
   beams: EnemyBeam[] = [];
+  private shotSlow = { factor: 1, left: 0 };
+  readonly abilities: AbilityController = new AbilityController(this);
+  buffs: Buff[] = [];
+  wards = 0;
+  readonly ghosts: Ghost[] = Array.from({ length: 12 }, () => ({ x: 0, y: 0, t: 0, color: '', facing: 1, frame: 0, fresh: false, img: null }));
+  private ghostCursor = 0;
+  private channels: { t: number; seconds: number; fn: (dt: number, k: number) => void }[] = [];
+  private taunts: { x: number; y: number; r: number; left: number; view: Player }[] = [];
+  private perkStep = -1;
   pickups: Pickup[] = [];
   private pickupPool: Pickup[] = [];
   private gemCount = 0;
@@ -216,8 +262,10 @@ export class Game implements GameAPI {
     this.settings = saveStore.get().settings;
     this.player = {
       x: 0, y: 0, vx: 0, vy: 0, facing: 1, dirX: 1, dirY: 0, hp: 0, maxHp: 0, radius: PLAYER_RADIUS,
-      iframes: 0, windX: 0, windY: 0, hurt: 0, anim: 0, moving: false,
+      iframes: 0, windX: 0, windY: 0, hairX: 0, hairY: 0, hairVX: 0, hairVY: 0, hurt: 0, anim: 0, moving: false,
+      guard: 0, kx: 0, ky: 0, dash: null, hop: null, spin: 0, gleam: 0,
     };
+    this.applyHero();
     this.recompute();
     this.player.hp = this.player.maxHp;
     this.rerolls = Math.floor(this.stats.reroll);
@@ -226,7 +274,7 @@ export class Game implements GameAPI {
     this.revives = Math.floor(this.stats.revival);
     grantWeapon(this, this.character.weapon);
 
-    this.input = new Input(canvas, () => this.settings, () => this.togglePause());
+    this.input = new Input(canvas, () => this.settings, () => this.togglePause(), (a) => this.trigger(a));
     this.renderer = new Renderer(canvas, this);
     this.director = new Director(this);
     this.updateView();
@@ -275,6 +323,8 @@ export class Game implements GameAPI {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.listeners.clear();
     this.timers = [];
+    this.channels = [];
+    audio.setTempo(1);
   }
 
   subscribe(listener: (h: HudState) => void) {
@@ -307,6 +357,7 @@ export class Game implements GameAPI {
       passives: this.passives.map((p) => ({ id: p.def.id, level: p.level, max: p.def.levels.length })),
       boss: boss ? { name: boss.def.name, hp: Math.max(0, boss.hp), maxHp: boss.maxHp } : null,
       finalBoss: this.finalBossAlive,
+      ...this.abilities.hud(),
       banner: this.bannerState,
       modal: this.modal,
       rerolls: this.rerolls,
@@ -325,11 +376,16 @@ export class Game implements GameAPI {
     this.time += dt;
     this.frame++;
     this.runTimers(dt);
+    this.updateBuffs(dt);
     this.updatePlayer(dt);
+    this.runChannels(dt);
     this.updateView();
     if (this.winning <= 0 && this.dying <= 0) this.director.update(dt);
     this.updateEnemies(dt);
-    if (this.dying <= 0) this.updateWeapons(dt);
+    if (this.dying <= 0) {
+      this.updateWeapons(dt);
+      if (this.winning <= 0) this.abilities.update(dt);
+    }
     this.updateProjectiles(dt);
     this.updateShots(dt);
     this.updateBeams(dt);
@@ -366,14 +422,43 @@ export class Game implements GameAPI {
     for (const fn of due) fn();
   }
 
+  private runChannels(dt: number) {
+    if (!this.channels.length) return;
+    const list = this.channels;
+    this.channels = [];
+    for (const c of list) {
+      c.t += dt;
+      if (this.dying <= 0) c.fn(dt, Math.min(1, c.t / c.seconds));
+    }
+    // Channels started by a callback were pushed onto the fresh array.
+    this.channels.push(...list.filter((c) => c.t < c.seconds));
+  }
+
+  private updateBuffs(dt: number) {
+    let changed = false;
+    for (const b of this.buffs) {
+      b.left -= dt;
+      if (b.left <= 0) changed = true;
+    }
+    if (changed) this.buffs = this.buffs.filter((b) => b.left > 0);
+    // Health-based perks move in 5% steps so stats are not rebuilt every frame.
+    const step = this.character.perk?.dynamic ? Math.round((this.player.hp / this.player.maxHp) * 20) : -1;
+    if (step !== this.perkStep) {
+      this.perkStep = step;
+      changed = true;
+    }
+    if (changed) this.recompute();
+    if (this.shotSlow.left > 0) this.shotSlow.left -= dt;
+    for (const t of this.taunts) t.left -= dt;
+    if (this.taunts.some((t) => t.left <= 0)) this.taunts = this.taunts.filter((t) => t.left > 0);
+    for (const gh of this.ghosts) if (gh.t > 0) gh.t -= dt;
+  }
+
   private updatePlayer(dt: number) {
     const p = this.player;
     const v = this.dying > 0 ? { x: 0, y: 0 } : this.input.vector();
-    const speed = BASE_SPEED * (1 + this.stats.moveSpeed);
-    p.vx = v.x * speed;
-    p.vy = v.y * speed;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+    const terrain = this.stage.terrain?.(p.x, p.y) ?? 1;
+    const speed = BASE_SPEED * (1 + this.stats.moveSpeed) * (1 - (1 - terrain) * (1 - Math.min(1, this.stats.slowResist)));
     p.moving = v.x !== 0 || v.y !== 0;
     if (p.moving) {
       const len = Math.hypot(v.x, v.y);
@@ -382,10 +467,50 @@ export class Game implements GameAPI {
       if (Math.abs(v.x) > 0.15) p.facing = v.x > 0 ? 1 : -1;
       p.anim += dt * Math.min(1, len + 0.3);
     }
+    let blowX = -v.x;
+    let blowY = -v.y;
+    if (p.dash) {
+      const step = Math.min(dt, p.dash.t);
+      p.vx = p.dash.vx;
+      p.vy = p.dash.vy;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      const l = Math.hypot(p.vx, p.vy) || 1;
+      blowX = (-p.vx / l) * 1.3;
+      blowY = (-p.vy / l) * 1.3;
+      this.afterimage(this.abilities.special.color);
+      p.dash.t -= dt;
+      if (p.dash.t <= 0) p.dash = null;
+    } else {
+      p.vx = v.x * speed;
+      p.vy = v.y * speed;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+    if (p.kx !== 0 || p.ky !== 0) {
+      p.x += p.kx * dt;
+      p.y += p.ky * dt;
+      const decay = Math.exp(-9 * dt);
+      p.kx *= decay;
+      p.ky *= decay;
+      if (Math.abs(p.kx) + Math.abs(p.ky) < 2) p.kx = p.ky = 0;
+    }
+    if (p.hop && (p.hop.t += dt) >= p.hop.seconds) p.hop = null;
+    if (p.spin > 0) {
+      p.spin -= dt;
+      p.facing = Math.floor(this.time * 18) % 2 ? 1 : -1;
+      blowX = -p.facing;
+    }
     const ease = 1 - Math.exp(-7 * dt);
-    p.windX += (-v.x - p.windX) * ease;
-    p.windY += (-v.y - p.windY) * ease;
+    p.windX += (blowX - p.windX) * ease;
+    p.windY += (blowY - p.windY) * ease;
+    p.hairVX += ((blowX - p.hairX) * 60 - p.hairVX * 6) * dt;
+    p.hairVY += ((blowY - p.hairY) * 60 - p.hairVY * 6) * dt;
+    p.hairX += p.hairVX * dt;
+    p.hairY += p.hairVY * dt;
     p.iframes -= dt;
+    p.guard -= dt;
+    p.gleam -= dt;
     p.hurt -= dt;
     if (this.stats.regen > 0 && this.dying <= 0) p.hp = Math.min(p.maxHp, p.hp + this.stats.regen * dt);
   }
@@ -414,8 +539,14 @@ export class Game implements GameAPI {
         this.removeEnemy(e);
         continue;
       }
+      if (e.mark > 0) e.mark -= dt;
+      if (e.broken > 0) e.broken -= dt;
+      if (e.stun > 0) e.stun -= dt;
       if (e.freeze > 0) e.freeze -= dt;
-      else {
+      else if (e.stun <= 0) {
+        // Taunted foes think the decoy is the hero.
+        const lure = this.taunts.length && !e.boss ? this.taunts.find((t) => (t.x - e.x) ** 2 + (t.y - e.y) ** 2 < t.r * t.r) : undefined;
+        if (lure) this.player = lure.view;
         if (e.rush) {
           e.mx = e.rush.dx * e.speed;
           e.my = e.rush.dy * e.speed;
@@ -438,6 +569,7 @@ export class Game implements GameAPI {
             }
           }
         }
+        this.player = p;
       }
       if (e.kx !== 0 || e.ky !== 0) {
         e.x += e.kx * dt;
@@ -451,8 +583,13 @@ export class Game implements GameAPI {
       const dy = p.y - e.y;
       const d2 = dx * dx + dy * dy;
       const touch = e.radius + p.radius - 1;
-      if (d2 < touch * touch && this.time >= e.nextAttack && e.freeze <= 0) {
-        this.hurtPlayer(e.damage);
+      if (d2 < touch * touch && this.time >= e.nextAttack && e.freeze <= 0 && e.stun <= 0) {
+        if (this.hurtPlayer(e.damage) && (e.boss || e.elite)) {
+          const d = Math.sqrt(d2) || 1;
+          const shove = 190 * Math.max(0, 1 - this.stats.knockResist);
+          p.kx += (dx / d) * shove;
+          p.ky += (dy / d) * shove;
+        }
         e.nextAttack = this.time + 0.55;
       }
       if (d2 > far2) {
@@ -538,14 +675,17 @@ export class Game implements GameAPI {
   }
 
   private updateWeapons(dt: number) {
+    const haste = 1 + this.stats.attackSpeed;
     for (let i = 0; i < this.weapons.length; i++) {
       const w = this.weapons[i];
       const s = this.weaponStats(w);
-      w.def.behavior.update?.(w, this, s, dt);
+      const step = dt * haste;
+      w.def.behavior.update?.(w, this, s, step);
       if (w.def.behavior.fire) {
-        w.timer -= dt;
+        w.timer -= step;
         if (w.timer <= 0) {
-          w.timer = s.cooldown;
+          // Carry the remainder so rapid weapons keep their rate under haste.
+          w.timer = Math.max(0, w.timer + s.cooldown);
           w.def.behavior.fire(w, this, s);
         }
       }
@@ -615,8 +755,7 @@ export class Game implements GameAPI {
       p.hits.set(e.uid, this.time + p.hitDelay);
       const crit = Math.random() < p.critChance;
       if (p.slow) {
-        e.slowTime = p.slow.time;
-        e.slowFactor = p.slow.factor;
+        this.slow(e, p.slow.factor, p.slow.time);
       }
       if (p.freeze > 0 && !e.boss) e.freeze = Math.max(e.freeze, p.freeze);
       const moving = p.vx !== 0 || p.vy !== 0;
@@ -649,10 +788,11 @@ export class Game implements GameAPI {
     const p = this.player;
     let j = 0;
     let damage = 0;
+    const step = this.shotSlow.left > 0 ? dt * this.shotSlow.factor : dt;
     for (const s of this.shots) {
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.life -= dt;
+      s.x += s.vx * step;
+      s.y += s.vy * step;
+      s.life -= step;
       const r = s.radius + p.radius - 2;
       if ((s.x - p.x) ** 2 + (s.y - p.y) ** 2 < r * r) {
         damage = Math.max(damage, s.damage);
@@ -686,8 +826,7 @@ export class Game implements GameAPI {
       if (along > 0 && along < b.length && across < b.width / 2 + p.radius - 2) damage = Math.max(damage, b.damage);
     }
     this.beams.length = j;
-    if (damage > 0 && p.iframes <= 0) {
-      this.hurtPlayer(damage);
+    if (damage > 0 && this.hurtPlayer(damage)) {
       // Longer mercy window than normal hits so a sweep is a mistake, not a death sentence.
       if (p.iframes < 0.7) p.iframes = 0.7;
     }
@@ -737,6 +876,7 @@ export class Game implements GameAPI {
       this.gemCount--;
       this.gemCombo = this.time - this.lastGemAt < 0.7 ? this.gemCombo + 1 : 0;
       this.lastGemAt = this.time;
+      this.abilities.gain(OVERDRIVE.charge.gem);
       this.sfx('gem', GEM_SCALE[Math.min(this.gemCombo, GEM_SCALE.length - 1)]);
     } else if (pk.def.sound) this.sfx(pk.def.sound);
     pk.def.collect(this, pk.value);
@@ -835,9 +975,24 @@ export class Game implements GameAPI {
 
   /* ================================================================ combat */
 
-  private hurtPlayer(damage: number) {
+  /** Returns true when the hit landed. */
+  private hurtPlayer(damage: number): boolean {
     const p = this.player;
-    if (this.invincible || p.iframes > 0 || this.dying > 0 || this.winning > 0) return;
+    if (this.invincible || p.iframes > 0 || p.guard > 0 || this.dying > 0 || this.winning > 0) return false;
+    if (this.stats.evasion > 0 && Math.random() < Math.min(0.6, this.stats.evasion)) {
+      p.iframes = 0.25;
+      this.numbers.addText(p.x, p.y - 18, 'DODGE!', 'dodge');
+      this.sfx('dodge');
+      return false;
+    }
+    if (this.wards > 0) {
+      this.wards--;
+      p.iframes = 0.35;
+      this.sfx('ward');
+      this.shake(2);
+      this.particles(p.x, p.y, '#ffce54', 18, 100);
+      return false;
+    }
     const dmg = Math.max(1, Math.round(damage - this.stats.armor));
     p.hp -= dmg;
     p.iframes = 0.2;
@@ -847,6 +1002,7 @@ export class Game implements GameAPI {
     this.flash('#7a0018', 0.18);
     if (this.settings.damageNumbers) this.numbers.add(p.x, p.y - 12, dmg, 'hurt');
     if (p.hp <= 0) this.playerDown();
+    return true;
   }
 
   private playerDown() {
@@ -878,6 +1034,7 @@ export class Game implements GameAPI {
     this.kills++;
     this.particles(e.x, e.y, e.def.color, e.boss ? 60 : e.elite ? 24 : 5, e.boss ? 130 : 60);
     this.sfx('kill');
+    this.abilities.gain(e.boss ? OVERDRIVE.charge.boss : e.elite ? OVERDRIVE.charge.elite : OVERDRIVE.charge.kill);
     if (e.xp > 0) this.dropPickup(CORE_PICKUPS.gem, e.x, e.y, e.xp);
     if (!e.boss && !e.elite && Math.random() < 0.012 * (1 + this.stats.luck)) this.dropPickup(CORE_PICKUPS.gold, e.x + 4, e.y, 1);
     if (!e.boss && Math.random() < 0.0015) this.dropPickup(CORE_PICKUPS.food, e.x, e.y + 4, 1);
@@ -1004,10 +1161,10 @@ export class Game implements GameAPI {
   banish(i: number) {
     if (this.modal?.type !== 'levelup' || this.banishes <= 0) return;
     const choice = this.modal.choices[i];
-    if (!choice || (choice.kind !== 'weapon' && choice.kind !== 'passive')) return;
+    if (!choice || !('id' in choice)) return;
     this.banishes--;
     this.banished.add(choice.id);
-    const others = this.modal.choices.flatMap((c) => (c.kind === 'weapon' || c.kind === 'passive' ? [c.id] : []));
+    const others = this.modal.choices.flatMap((c) => ('id' in c ? [c.id] : []));
     const replacement = rollChoices(this, others, 1);
     const choices = [...this.modal.choices];
     if (replacement.length) choices[i] = replacement[0];
@@ -1154,11 +1311,12 @@ export class Game implements GameAPI {
 
   damage(e: Enemy, amount: number, opts: DamageOpts = {}) {
     if (!e.active || e.hp <= 0) return;
-    const dmg = Math.max(1, Math.round(amount));
+    const dmg = Math.max(1, Math.round(amount * (e.mark > 0 ? e.markMult : 1) * (e.broken > 0 ? 1.2 : 1)));
     if (opts.weapon) opts.weapon.damageDealt += Math.min(dmg, e.hp);
     e.hp -= dmg;
     e.flash = 0.08;
-    const knock = (opts.knockback ?? 0) * (1 - (e.def.knockResist ?? 0)) * (e.elite ? 0.25 : 1);
+    const resist = e.broken > 0 && !e.boss ? 0 : (e.def.knockResist ?? 0);
+    const knock = (opts.knockback ?? 0) * (1 - resist) * (e.elite ? 0.25 : 1);
     if (knock > 0 && e.freeze <= 0) {
       const dx = opts.dirX ?? e.x - this.player.x;
       const dy = opts.dirY ?? e.y - this.player.y;
@@ -1276,6 +1434,10 @@ export class Game implements GameAPI {
       slowTime: 0,
       slowFactor: 1,
       freeze: this.freezeTimer > 0 && !def.boss ? this.freezeTimer : 0,
+      stun: 0,
+      mark: 0,
+      markMult: 1,
+      broken: 0,
       age: 0,
       life: opts.life ?? Infinity,
       facing: x > this.player.x ? -1 : 1,
@@ -1384,6 +1546,111 @@ export class Game implements GameAPI {
     this.pendingChests++;
   }
 
+  /* ---------------------------------------------------------------- abilities */
+
+  /** Runs a player action if the game is live and the action is ready. */
+  trigger(action: ActionId) {
+    if (this.modal || this.ended || this.dying > 0 || this.winning > 0) return;
+    if (this.abilities.trigger(action)) this.emit();
+  }
+
+  addBuff(id: string, seconds: number, mods: StatMods, color?: string) {
+    this.buffs = this.buffs.filter((b) => b.id !== id);
+    this.buffs.push({ id, left: seconds, seconds, mods, color });
+    this.recompute();
+  }
+
+  during(seconds: number, fn: (dt: number, k: number) => void) {
+    this.channels.push({ t: 0, seconds, fn });
+  }
+
+  guard(seconds: number) {
+    this.player.guard = Math.max(this.player.guard, seconds);
+  }
+
+  dash(dx: number, dy: number, distance: number, seconds: number) {
+    const l = Math.hypot(dx, dy) || 1;
+    const p = this.player;
+    p.dash = { vx: (dx / l) * (distance / seconds), vy: (dy / l) * (distance / seconds), t: seconds };
+    if (Math.abs(dx) > Math.abs(dy) * 0.2) p.facing = dx > 0 ? 1 : -1;
+  }
+
+  resetDash() {
+    this.abilities.resetDash();
+  }
+
+  hop(seconds: number, height: number) {
+    this.player.hop = { t: 0, seconds, height };
+  }
+
+  spinHero(seconds: number) {
+    this.player.spin = seconds;
+  }
+
+  gleam(seconds: number) {
+    this.player.gleam = seconds;
+  }
+
+  afterimage(color: string) {
+    const p = this.player;
+    const last = this.ghosts[(this.ghostCursor + this.ghosts.length - 1) % this.ghosts.length];
+    if (last.t > 0.24) return; // at most one every ~40 ms
+    const gh = this.ghosts[this.ghostCursor];
+    this.ghostCursor = (this.ghostCursor + 1) % this.ghosts.length;
+    Object.assign(gh, { x: p.x, y: p.y, t: 0.28, color, facing: p.facing, frame: p.moving ? 1 : 0, fresh: true });
+  }
+
+  stun(e: Enemy, seconds: number) {
+    if (e.active) e.stun = Math.max(e.stun, e.boss ? seconds * 0.3 : seconds);
+  }
+
+  /** A weaker or shorter slow never replaces a stronger one that is still running. */
+  slow(e: Enemy, factor: number, seconds: number) {
+    if (e.slowTime > seconds && e.slowFactor <= factor) return;
+    e.slowTime = seconds;
+    e.slowFactor = factor;
+  }
+
+  mark(e: Enemy, mult: number, seconds: number) {
+    e.mark = seconds;
+    e.markMult = mult;
+  }
+
+  breakGuard(e: Enemy, seconds: number) {
+    if ((e.def.knockResist ?? 0) > 0.5 && e.broken <= 0) this.particles(e.x, e.y, '#dfe8f5', 10, 110);
+    e.broken = seconds;
+  }
+
+  clearShotsNear(x: number, y: number, r: number) {
+    for (const s of this.shots) {
+      if ((s.x - x) ** 2 + (s.y - y) ** 2 > r * r) continue;
+      s.life = 0; // removed by updateShots
+      s.damage = 0;
+      this.particles(s.x, s.y, s.color, 3, 50);
+    }
+  }
+
+  slowShots(factor: number, seconds: number) {
+    this.shotSlow = { factor, left: seconds };
+  }
+
+  pullGems(x: number, y: number, r: number) {
+    for (const pk of this.pickups) {
+      if (!pk.active || pk.pulled || pk.def.id !== CORE_PICKUPS.gem || (pk.x - x) ** 2 + (pk.y - y) ** 2 > r * r) continue;
+      pk.pulled = true;
+      pk.speed = 60;
+    }
+  }
+
+  taunt(x: number, y: number, r: number, seconds: number) {
+    this.taunts.push({ x, y, r, left: seconds, view: { ...this.player, x, y, vx: 0, vy: 0 } });
+  }
+
+  private applyHero() {
+    this.player.radius = PLAYER_RADIUS * (this.character.hitboxScale ?? 1);
+    this.perkStep = -1;
+  }
+
   /** Recalculates player stats from character, PowerUps and passives. */
   recompute() {
     const s = emptyStats();
@@ -1394,6 +1661,9 @@ export class Game implements GameAPI {
     const owned = saveStore.get().powerups;
     for (const pu of POWERUPS) add(pu.perLevel, Math.min(pu.maxLevel, owned[pu.id] ?? 0));
     for (const p of this.passives) for (let i = 0; i < p.level; i++) add(p.def.levels[i]);
+    const dynamic = this.character.perk?.dynamic;
+    if (dynamic && this.player.maxHp > 0) add(dynamic(Math.max(0, Math.min(1, this.player.hp / this.player.maxHp))));
+    for (const b of this.buffs) add(b.mods);
     this.stats = s;
     const maxHp = Math.round(BASE_HP * (1 + s.maxHp));
     if (maxHp > this.player.maxHp) this.player.hp += maxHp - this.player.maxHp;
@@ -1441,6 +1711,7 @@ export class Game implements GameAPI {
   cheatMaxOwned() {
     for (const w of this.weapons) w.level = maxWeaponLevel(w.def);
     for (const p of this.passives) p.level = p.def.levels.length;
+    for (const a of this.abilities.owned) a.level = a.def.levels.length;
     this.recompute();
     this.emit();
   }
@@ -1476,6 +1747,33 @@ export class Game implements GameAPI {
     this.skips = Math.floor(this.stats.skip);
     this.banishes = Math.floor(this.stats.banish);
     this.revives = Math.floor(this.stats.revival);
+    this.emit();
+  }
+
+  cheatCooldowns() {
+    this.abilities.resetCooldowns();
+    this.emit();
+  }
+
+  cheatOverdrive() {
+    this.abilities.fillOverdrive();
+    this.emit();
+  }
+
+  cheatRunAbility(id: string) {
+    grantRunAbility(this, id, true);
+    this.emit();
+  }
+
+  /** Swaps the hero in place to preview sprites, perks and specials. */
+  cheatHero(id: string) {
+    const def = CHARACTER_MAP.get(id);
+    if (!def) return;
+    this.character = def;
+    this.applyHero();
+    this.recompute();
+    this.player.hp = this.player.maxHp;
+    this.abilities.resetCooldowns();
     this.emit();
   }
 }

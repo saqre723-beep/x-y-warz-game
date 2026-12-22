@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CORE_PICKUPS, EVOLUTIONS, PASSIVE_MAP, PICKUP_MAP, WEAPON_MAP, evolutionFor } from '../../game/content';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CORE_PICKUPS, EVOLUTIONS, PASSIVE_MAP, PICKUP_MAP, RUN_ABILITY_MAP, WEAPON_MAP, evolutionFor } from '../../game/content';
 import type { Game } from '../../game/engine/Game';
 import type { Choice, HudState, Modal, SpriteDef } from '../../game/types';
 import { cn } from '../../utils/cn';
@@ -42,6 +42,16 @@ function describe(choice: Choice, hud: HudState): CardInfo {
       hint: weapon ? { icon: weapon.icon, text: `Evolves ${weapon.name}`, ready: true } : undefined,
     };
   }
+  if (choice.kind === 'ability') {
+    const def = RUN_ABILITY_MAP.get(choice.id)!;
+    return {
+      icon: def.icon,
+      name: def.name,
+      tag: choice.isNew ? 'NEW TACTICAL SKILL' : `SKILL LEVEL ${choice.level}`,
+      tagColor: choice.isNew ? '#7af0a0' : '#8ef2ff',
+      text: choice.isNew ? `${def.description} ${def.levels[0].text}.` : def.levels[choice.level - 1].text,
+    };
+  }
   const food = choice.kind === 'food';
   return {
     icon: PICKUP_MAP.get(food ? CORE_PICKUPS.meal : CORE_PICKUPS.gold)!.sprite,
@@ -56,6 +66,7 @@ export default function LevelUpModal({ modal, hud, game }: { modal: Extract<Moda
   const [selected, setSelected] = useState(0);
   const [banishing, setBanishing] = useState(false);
   const [ready, setReady] = useState(false);
+  const openedAt = useRef(performance.now());
   const choices = modal.choices;
 
   // Ignore input briefly so a thumb already on the screen can't pick a card by accident.
@@ -81,6 +92,8 @@ export default function LevelUpModal({ modal, hud, game }: { modal: Extract<Moda
       else if (['ArrowRight', 'KeyD', 'ArrowDown', 'KeyS'].includes(e.code)) setSelected((s) => (s + 1) % choices.length);
       else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') {
         e.preventDefault();
+        // Space is also the special-ability key: ignore a press that was meant for the fight.
+        if (e.code === 'Space' && performance.now() - openedAt.current < 700) return;
         pick(selected);
       } else if (/^Digit[1-4]$/.test(e.code)) {
         const i = Number(e.code.slice(5)) - 1;

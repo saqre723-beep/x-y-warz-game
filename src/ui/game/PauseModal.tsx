@@ -69,6 +69,14 @@ export default function PauseModal({ game, hud, labOpen, setLabOpen, onResume, o
                     <span className="w-14" />
                   </div>
                 ))}
+                {game.abilities.owned.map((a) => (
+                  <div key={a.def.id} className="flex items-center gap-2 py-[1px] text-[10px]">
+                    <PixelSprite def={a.def.icon} scale={1.5} />
+                    <span className="flex-1 truncate text-[#7af0a0]">{a.def.name}</span>
+                    <span className="text-[#ffd34d]">L{a.level}</span>
+                    <span className="w-14 text-right text-[#d0a48c]">{a.damageDealt > 0 ? Math.round(a.damageDealt) : ''}</span>
+                  </div>
+                ))}
               </div>
               <div className="px-card p-1.5">
                 <div className="grid grid-cols-2 gap-x-3 text-[10px]">
@@ -85,6 +93,7 @@ export default function PauseModal({ game, hud, labOpen, setLabOpen, onResume, o
                   <Toggle label="Damage numbers" value={settings.damageNumbers} onChange={(v) => setSetting('damageNumbers', v)} />
                   <Toggle label="Flashing FX" value={settings.flashFx} onChange={(v) => setSetting('flashFx', v)} />
                   <Toggle label="Screen shake" value={settings.screenShake} onChange={(v) => setSetting('screenShake', v)} />
+                  <Toggle label="Auto-cast abilities" value={settings.autoCast} onChange={(v) => setSetting('autoCast', v)} />
                 </div>
               </div>
             </div>

@@ -1,5 +1,5 @@
 /** Meta-progression cheats used by the Test Lab. */
-import { ALL_WEAPONS, CHARACTERS, ENEMIES, PASSIVES, POWERUPS, STAGES } from '../game/content';
+import { ALL_WEAPONS, CHARACTERS, ENEMIES, PASSIVES, POWERUPS, RUN_ABILITIES, STAGES } from '../game/content';
 import { saveStore } from '../game/meta/save';
 
 export function unlockAll() {
@@ -12,8 +12,15 @@ export function unlockAll() {
       passives: PASSIVES.map((p) => p.id),
       enemies: ENEMIES.map((e) => e.id),
       stages: STAGES.map((s) => s.id),
+      abilities: RUN_ABILITIES.map((a) => a.id),
     };
     d.gold += 10000;
+  });
+}
+
+export function unlockHeroes() {
+  saveStore.update((d) => {
+    d.unlockedCharacters = CHARACTERS.map((c) => c.id);
   });
 }
 

@@ -7,6 +7,7 @@ export type SfxName =
   | 'hit' | 'crit' | 'kill' | 'gem' | 'coin' | 'heal' | 'hurt' | 'levelup' | 'select' | 'confirm' | 'deny'
   | 'chest' | 'reel' | 'fanfare' | 'evolve' | 'bomb' | 'freeze' | 'magnet' | 'break' | 'revive'
   | 'whip' | 'shoot' | 'throw' | 'nova' | 'shatter' | 'burn' | 'zap' | 'boomerang' | 'orbit'
+  | 'warcry' | 'slam' | 'blink' | 'scan' | 'vortex' | 'overdrive' | 'dash' | 'dodge' | 'ward' | 'meteor' | 'decoy' | 'oasis' | 'ready'
   | 'boss' | 'enemyShot' | 'beam' | 'death' | 'victory';
 
 /** Procedural pixel-art sprite described as strings. '.' and ' ' are transparent. */
@@ -41,7 +42,11 @@ export type StatKey =
   | 'skip' // level-up skip charges
   | 'banish' // level-up banish charges
   | 'crit' // +crit chance
-  | 'burn'; // +% damage for weapons tagged 'fire'
+  | 'burn' // +% damage for weapons tagged 'fire'
+  | 'attackSpeed' // +% weapon fire rate (0.45 = 45% more attacks per second)
+  | 'evasion' // chance to dodge a hit entirely
+  | 'knockResist' // 0..1, ignores shoves from elites and bosses
+  | 'slowResist'; // 0..1, ignores slowing terrain (stage.terrain)
 
 export type StatMods = Partial<Record<StatKey, number>>;
 export type PlayerStats = Record<StatKey, number>;
@@ -168,14 +173,101 @@ export interface ShemaghDef {
   tailLength?: number;
 }
 
+export interface GlassesDef {
+  frame?: string;
+  lens?: string;
+}
+
+export interface HairDef {
+  color?: string;
+  shine?: string;
+  /** Strand length in hero pixels (default 15). */
+  length?: number;
+}
+
+/** The passive shown on the hero card. Put constant numbers in `bonuses`. */
+export interface HeroPerk {
+  name: string;
+  description: string;
+  /** Extra stats that change with current health (1 = full, 0 = empty). */
+  dynamic?: (hpRatio: number) => StatMods;
+}
+
+/** A hero's active special ability (content/abilities.ts). */
+export interface AbilityDef {
+  id: string;
+  name: string;
+  nameAr?: string;
+  description: string;
+  icon: SpriteDef;
+  color: string;
+  /** Seconds. */
+  cooldown: number;
+  /** Auto-cast fires when `min` enemies (or any elite/boss) are within `range` px. */
+  auto: { range: number; min: number };
+  activate: (api: GameAPI) => void;
+}
+
+/** Values of a tactical run ability at one level. Each ability uses the fields it needs. */
+export interface RunAbilityStats {
+  text: string;
+  cooldown: number;
+  power?: number;
+  radius?: number;
+  duration?: number;
+  count?: number;
+}
+
+export interface RunAbilityInstance {
+  def: RunAbilityDef;
+  level: number;
+  timer: number;
+  state: Record<string, any>;
+  damageDealt: number;
+}
+
+/** Tactical skill found in level-up cards (content/runAbilities.ts). */
+export interface RunAbilityDef {
+  id: string;
+  name: string;
+  nameAr?: string;
+  description: string;
+  icon: SpriteDef;
+  color: string;
+  rarity?: number;
+  /** One entry per level with absolute values (length = max level). */
+  levels: RunAbilityStats[];
+  /** Runs when the cooldown elapses. Return false to try again shortly. */
+  fire?: (a: RunAbilityInstance, api: GameAPI, s: RunAbilityStats) => void | boolean;
+  /** Runs every step. */
+  update?: (a: RunAbilityInstance, api: GameAPI, s: RunAbilityStats, dt: number) => void;
+}
+
 export interface CharacterDef {
   id: string;
   name: string;
+  nameAr?: string;
   title: string;
   description: string;
-  /** Robe / armor below the neck: 16 px wide, facing right, 2 walk frames. */
+  /** Robe / armor below the neck, facing right, 2 walk frames. Fitted to the hero's scaled body box. */
   body: SpriteDef;
   shemagh: ShemaghDef;
+  /** Overall proportions (1 = the standard 16 × 21 px hero). */
+  bodyWidthScale?: number;
+  bodyHeightScale?: number;
+  /** Shemagh size; defaults to the body scale. Smaller heads read as giants, bigger ones as small. */
+  headWidthScale?: number;
+  headHeightScale?: number;
+  /** Collision radius multiplier. */
+  hitboxScale?: number;
+  glasses?: boolean | GlassesDef;
+  longHair?: boolean | HairDef;
+  /** true, or a color. */
+  mustache?: boolean | string;
+  beard?: boolean | string;
+  perk?: HeroPerk;
+  /** AbilityDef id. */
+  special: string;
   weapon: string;
   bonuses: StatMods;
   unlock?: UnlockRule;
@@ -236,6 +328,13 @@ export interface Enemy {
   slowTime: number;
   slowFactor: number;
   freeze: number;
+  /** Seconds left unable to act (bosses recover quickly). */
+  stun: number;
+  /** Weak-point mark: seconds left and damage multiplier. */
+  mark: number;
+  markMult: number;
+  /** Guard broken: no knockback resistance and +20% damage taken. */
+  broken: number;
   age: number;
   life: number;
   facing: number;
@@ -349,6 +448,8 @@ export interface StageDef {
   waves: Wave[];
   events: StageEvent[];
   finalBoss: string;
+  /** Hero speed multiplier at a world position (e.g. 0.75 in water). */
+  terrain?: (x: number, y: number) => number;
   /** Localized name shown under the title. */
   nameAr?: string;
   /** Screen-space scenery drawn over the arena edges (rock walls, sky…). Keep the center clear. */
@@ -466,7 +567,8 @@ export interface DamageOpts {
   dirX?: number;
   dirY?: number;
   crit?: boolean;
-  weapon?: WeaponInstance | null;
+  /** Credited with the damage (weapon or run ability). */
+  weapon?: { damageDealt: number } | null;
   quiet?: boolean;
   /** Suppress the floating damage number (e.g. screen clears). */
   noNumber?: boolean;
@@ -530,7 +632,38 @@ export interface GameAPI {
   bomb: (damage: number) => void;
   freezeAll: (seconds: number) => void;
   openChest: () => void;
+
+  /* ---- abilities ---- */
+  readonly level: number;
+  readonly character: CharacterDef;
+  /** Hits the hero can absorb (Shield Ward). */
+  wards: number;
+  /** Timed stat bonus; re-adding the same id refreshes it. `color` adds an aura. */
+  addBuff: (id: string, seconds: number, mods: StatMods, color?: string) => void;
+  /** Calls fn every step for `seconds`; k runs 0 → 1. */
+  during: (seconds: number, fn: (dt: number, k: number) => void) => void;
+  /** Invulnerability without the hurt blink. */
+  guard: (seconds: number) => void;
+  /** Rushes the hero `distance` px along a direction. */
+  dash: (dx: number, dy: number, distance: number, seconds: number) => void;
+  resetDash: () => void;
+  hop: (seconds: number, height: number) => void;
+  spinHero: (seconds: number) => void;
+  afterimage: (color: string) => void;
+  /** Lights up the hero's glasses. */
+  gleam: (seconds: number) => void;
+  stun: (e: Enemy, seconds: number) => void;
+  slow: (e: Enemy, factor: number, seconds: number) => void;
+  mark: (e: Enemy, mult: number, seconds: number) => void;
+  breakGuard: (e: Enemy, seconds: number) => void;
+  clearShotsNear: (x: number, y: number, r: number) => void;
+  slowShots: (factor: number, seconds: number) => void;
+  pullGems: (x: number, y: number, r: number) => void;
+  /** Nearby non-boss enemies chase this point instead of the hero. */
+  taunt: (x: number, y: number, r: number, seconds: number) => void;
 }
+
+export type ActionId = 'special' | 'dash' | 'overdrive';
 
 export type RunMode = 'standard' | 'quick' | 'endless';
 
@@ -543,11 +676,12 @@ export interface RunConfig {
 export type Choice =
   | { kind: 'weapon'; id: string; level: number; isNew: boolean }
   | { kind: 'passive'; id: string; level: number; isNew: boolean }
+  | { kind: 'ability'; id: string; level: number; isNew: boolean }
   | { kind: 'gold'; amount: number }
   | { kind: 'food'; amount: number };
 
 export interface ChestReward {
-  kind: 'weapon' | 'passive' | 'evolution' | 'gold';
+  kind: 'weapon' | 'passive' | 'ability' | 'evolution' | 'gold';
   id?: string;
   level?: number;
   amount?: number;
@@ -593,6 +727,11 @@ export interface HudState {
   gold: number;
   weapons: SlotView[];
   passives: SlotView[];
+  abilities: SlotView[];
+  /** `ready` runs 0 → 1, `left` is seconds. */
+  special: { id: string; ready: number; left: number };
+  dash: { ready: number; left: number };
+  overdrive: { charge: number; active: number };
   boss: { name: string; hp: number; maxHp: number } | null;
   /** The stage's final boss is on the field. */
   finalBoss: boolean;

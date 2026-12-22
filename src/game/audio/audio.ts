@@ -43,7 +43,7 @@ function parsePattern(pattern: string | undefined): Step[] {
 
 const MIN_GAP: Partial<Record<SfxName, number>> = {
   hit: 0.05, crit: 0.07, kill: 0.05, gem: 0.035, coin: 0.06, shoot: 0.07, enemyShot: 0.12, burn: 0.15,
-  zap: 0.08, whip: 0.07, throw: 0.08, boomerang: 0.1, nova: 0.1, hurt: 0.18, break: 0.08,
+  zap: 0.08, whip: 0.07, throw: 0.08, boomerang: 0.1, dodge: 0.1, meteor: 0.08, ward: 0.1, nova: 0.1, hurt: 0.18, break: 0.08,
 };
 
 class AudioEngine {
@@ -61,6 +61,7 @@ class AudioEngine {
   private step = 0;
   private nextTime = 0;
   private timer: number | null = null;
+  private tempo = 1;
 
   /** Must be called from a user gesture (browser autoplay rules). */
   unlock() {
@@ -118,6 +119,11 @@ class AudioEngine {
     }
   }
 
+  /** Speeds the soundtrack up (Petra Overdrive); 1 = normal. */
+  setTempo(rate: number) {
+    this.tempo = rate;
+  }
+
   private startScheduler() {
     if (!this.ctx) return;
     this.nextTime = this.ctx.currentTime + 0.05;
@@ -128,7 +134,7 @@ class AudioEngine {
     const ctx = this.ctx;
     const t = this.track;
     if (!ctx || !t || ctx.state !== 'running') return;
-    const stepDur = 60 / t.bpm / 4;
+    const stepDur = 60 / (t.bpm * this.tempo) / 4;
     if (this.nextTime < ctx.currentTime - 0.2) this.nextTime = ctx.currentTime + 0.02;
     while (this.nextTime < ctx.currentTime + 0.16) {
       if (this.musicOn) this.playStep(t, this.step, this.nextTime - ctx.currentTime, stepDur);
@@ -245,6 +251,35 @@ class AudioEngine {
         for (const f of [82, 87, 123]) tone({ f, d: 1.5, v: 0.14, type: 'sawtooth' });
         noise({ d: 1.4, v: 0.14, f: 300 });
         break;
+      case 'warcry':
+        for (const f of [146, 185, 220]) tone({ f, f2: f * 1.55, d: 0.5, v: 0.13, type: 'sawtooth' });
+        noise({ d: 0.7, v: 0.32, f: 500, f2: 2400, filter: 'bandpass' });
+        tone({ f: 110, f2: 45, d: 0.5, v: 0.35, type: 'sine', delay: 0.05 });
+        break;
+      case 'slam':
+        tone({ f: 95, f2: 26, d: 0.75, v: 0.55, type: 'sine' });
+        noise({ d: 0.6, v: 0.45, f: 900, f2: 90 });
+        noise({ d: 0.9, v: 0.12, f: 2600, filter: 'bandpass', delay: 0.12 });
+        break;
+      case 'blink': tone({ f: 700 * semi, f2: 1900 * semi, d: 0.09, v: 0.1 }); noise({ d: 0.09, v: 0.14, f: 5000, filter: 'highpass' }); break;
+      case 'scan':
+        tone({ f: 1480, d: 0.09, v: 0.1, type: 'sine' });
+        tone({ f: 1960, d: 0.5, v: 0.1, type: 'sine', delay: 0.1 });
+        tone({ f: 300, f2: 1300, d: 0.55, v: 0.06, type: 'triangle' });
+        break;
+      case 'vortex': noise({ d: 1.5, v: 0.26, f: 380, f2: 2600, filter: 'bandpass' }); tone({ f: 180, f2: 620, d: 1.5, v: 0.08, type: 'triangle' }); break;
+      case 'overdrive':
+        arp([294, 311, 370, 440, 587, 622, 740, 880, 1175], 0.05, 0.3, 0.11);
+        tone({ f: 73, f2: 147, d: 0.9, v: 0.3, type: 'sawtooth' });
+        noise({ d: 0.9, v: 0.16, f: 700, f2: 6500, filter: 'bandpass' });
+        break;
+      case 'dash': noise({ d: 0.16, v: 0.2, f: 1400, f2: 4200, filter: 'bandpass' }); tone({ f: 300, f2: 720, d: 0.12, v: 0.07, type: 'triangle' }); break;
+      case 'dodge': tone({ f: 880, f2: 1320, d: 0.08, v: 0.08, type: 'triangle' }); break;
+      case 'ward': tone({ f: 990, d: 0.25, v: 0.09, type: 'triangle' }); tone({ f: 1485, d: 0.35, v: 0.07, type: 'sine', delay: 0.04 }); break;
+      case 'meteor': tone({ f: 150, f2: 40, d: 0.32, v: 0.3, type: 'sine' }); noise({ d: 0.28, v: 0.22, f: 1100, f2: 160 }); break;
+      case 'decoy': arp([740, 622, 880, 740], 0.05, 0.16, 0.06, 'sine'); break;
+      case 'oasis': arp([440, 587, 740, 880, 1175], 0.08, 0.35, 0.07, 'sine'); break;
+      case 'ready': tone({ f: 1175 * semi, d: 0.08, v: 0.06 }); tone({ f: 1480 * semi, d: 0.14, v: 0.06, delay: 0.07 }); break;
       case 'beam':
         tone({ f: 90, f2: 760, d: 0.85, v: 0.12, type: 'sawtooth' });
         tone({ f: 520, f2: 180, d: 1.4, v: 0.1, type: 'sawtooth', delay: 0.9 });
