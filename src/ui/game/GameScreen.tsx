@@ -47,13 +47,12 @@ export default function GameScreen({ config, blocked, onExit, onRetry }: {
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-[#12060f]">
-      <canvas ref={canvasRef} className="pixelated absolute top-0 left-0 touch-none" />
+      <canvas ref={canvasRef} className="absolute top-0 left-0 touch-none" />
       {game && hud && (
         <>
           <Hud
             hud={hud}
             settings={settings}
-            onAction={(a) => game.trigger(a)}
             onPause={() => {
               setLabOpen(false);
               game.togglePause();
@@ -62,6 +61,9 @@ export default function GameScreen({ config, blocked, onExit, onRetry }: {
               setLabOpen(true);
               if (hud.modal?.type !== 'pause') game.togglePause();
             }}
+            onSpecial={() => game.triggerSpecial()}
+            onDash={() => game.triggerDash()}
+            onOverdrive={() => game.triggerOverdrive()}
           />
           {modal?.type === 'levelup' && <LevelUpModal key={modal.serial} modal={modal} hud={hud} game={game} />}
           {modal?.type === 'chest' && (

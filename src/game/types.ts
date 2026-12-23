@@ -7,18 +7,29 @@ export type SfxName =
   | 'hit' | 'crit' | 'kill' | 'gem' | 'coin' | 'heal' | 'hurt' | 'levelup' | 'select' | 'confirm' | 'deny'
   | 'chest' | 'reel' | 'fanfare' | 'evolve' | 'bomb' | 'freeze' | 'magnet' | 'break' | 'revive'
   | 'whip' | 'shoot' | 'throw' | 'nova' | 'shatter' | 'burn' | 'zap' | 'boomerang' | 'orbit'
-  | 'warcry' | 'slam' | 'blink' | 'scan' | 'vortex' | 'overdrive' | 'dash' | 'dodge' | 'ward' | 'meteor' | 'decoy' | 'oasis' | 'ready'
-  | 'boss' | 'enemyShot' | 'beam' | 'death' | 'victory';
+  | 'boss' | 'enemyShot' | 'beam' | 'death' | 'victory'
+  | 'dash' | 'warcry' | 'slam' | 'blink' | 'scan' | 'vortex' | 'overdrive' | 'dodge' | 'ward' | 'meteor';
 
-/** Procedural pixel-art sprite described as strings. '.' and ' ' are transparent. */
+/**
+ * Procedural cartoon sprite. Preferred format is `vector` (smooth cel-shaded Canvas 2D paths,
+ * pre-rendered to a crisp HD offscreen cache). Legacy grid sprites (`palette` + `frames`) also
+ * remain supported for backwards compatibility.
+ */
 export interface SpriteDef {
-  /** Maps each character used in `frames` to a CSS color. */
-  palette: Record<string, string>;
-  /** One or more animation frames; each frame is a list of rows. */
-  frames: string[][];
-  /** Rows describe the LEFT half only and are mirrored to build the right half. */
+  vector?: {
+    /** Logical world width & height. */
+    w: number;
+    h: number;
+    /** Number of animation frames (default 1). */
+    frames?: number;
+    /** Offscreen cache resolution multiplier (default 4). */
+    res?: number;
+    /** Draw the sprite inside [0..w] × [0..h] in logical coordinates. */
+    draw: (g: CanvasRenderingContext2D, frame: number, w: number, h: number) => void;
+  };
+  palette?: Record<string, string>;
+  frames?: string[][];
   mirror?: boolean;
-  /** Automatic 1px outline color. Defaults to near-black; `null` disables it. */
   outline?: string | null;
 }
 
@@ -43,10 +54,10 @@ export type StatKey =
   | 'banish' // level-up banish charges
   | 'crit' // +crit chance
   | 'burn' // +% damage for weapons tagged 'fire'
-  | 'attackSpeed' // +% weapon fire rate (0.45 = 45% more attacks per second)
-  | 'evasion' // chance to dodge a hit entirely
-  | 'knockResist' // 0..1, ignores shoves from elites and bosses
-  | 'slowResist'; // 0..1, ignores slowing terrain (stage.terrain)
+  | 'dodge' // evasion chance (0.25 = 25% dodge)
+  | 'knockResist' // resistance to enemy push/knockback (0..1)
+  | 'slowResist' // resistance to slow effects (0..1)
+  | 'attackSpeed'; // bonus weapon fire-rate multiplier (0.45 = 45% faster)
 
 export type StatMods = Partial<Record<StatKey, number>>;
 export type PlayerStats = Record<StatKey, number>;
@@ -171,29 +182,26 @@ export interface ShemaghDef {
   goggles?: { frame: string; lens: string };
   /** Multiplies the length of every tail (default 1). */
   tailLength?: number;
+  /** Optional explicit head scale multiplier (overrides proportion heuristic). */
+  headScale?: number;
 }
 
 export interface GlassesDef {
   frame?: string;
   lens?: string;
+  glint?: string;
 }
 
-export interface HairDef {
+export interface LongHairDef {
   color?: string;
-  shine?: string;
+  highlight?: string;
   /** Strand length in hero pixels (default 15). */
   length?: number;
+  /** Number of flowing strands (default 4). */
+  strands?: number;
 }
 
-/** The passive shown on the hero card. Put constant numbers in `bonuses`. */
-export interface HeroPerk {
-  name: string;
-  description: string;
-  /** Extra stats that change with current health (1 = full, 0 = empty). */
-  dynamic?: (hpRatio: number) => StatMods;
-}
-
-/** A hero's active special ability (content/abilities.ts). */
+/** Active hero special ability (triggered with Q / Space or the mobile Special button). */
 export interface AbilityDef {
   id: string;
   name: string;
@@ -201,32 +209,23 @@ export interface AbilityDef {
   description: string;
   icon: SpriteDef;
   color: string;
-  /** Seconds. */
+  /** Base cooldown in seconds. */
   cooldown: number;
-  /** Auto-cast fires when `min` enemies (or any elite/boss) are within `range` px. */
-  auto: { range: number; min: number };
   activate: (api: GameAPI) => void;
+  /** Optional predicate used when Auto-Cast is enabled (defaults to an enemy within ~135px). */
+  shouldAutoCast?: (api: GameAPI) => boolean;
 }
 
-/** Values of a tactical run ability at one level. Each ability uses the fields it needs. */
-export interface RunAbilityStats {
-  text: string;
+export interface RunAbilityLevel {
   cooldown: number;
-  power?: number;
+  power: number;
   radius?: number;
   duration?: number;
   count?: number;
+  text: string;
 }
 
-export interface RunAbilityInstance {
-  def: RunAbilityDef;
-  level: number;
-  timer: number;
-  state: Record<string, any>;
-  damageDealt: number;
-}
-
-/** Tactical skill found in level-up cards (content/runAbilities.ts). */
+/** Tactical run-upgrade skill offered during level-ups (Lv 1–5). */
 export interface RunAbilityDef {
   id: string;
   name: string;
@@ -235,12 +234,16 @@ export interface RunAbilityDef {
   icon: SpriteDef;
   color: string;
   rarity?: number;
-  /** One entry per level with absolute values (length = max level). */
-  levels: RunAbilityStats[];
-  /** Runs when the cooldown elapses. Return false to try again shortly. */
-  fire?: (a: RunAbilityInstance, api: GameAPI, s: RunAbilityStats) => void | boolean;
-  /** Runs every step. */
-  update?: (a: RunAbilityInstance, api: GameAPI, s: RunAbilityStats, dt: number) => void;
+  levels: RunAbilityLevel[];
+  trigger?: (inst: RunAbilityInstance, api: GameAPI, lvl: RunAbilityLevel) => void;
+  update?: (inst: RunAbilityInstance, api: GameAPI, lvl: RunAbilityLevel, dt: number) => void;
+}
+
+export interface RunAbilityInstance {
+  def: RunAbilityDef;
+  level: number;
+  timer: number;
+  state: Record<string, any>;
 }
 
 export interface CharacterDef {
@@ -248,28 +251,32 @@ export interface CharacterDef {
   name: string;
   nameAr?: string;
   title: string;
+  /** Named passive perk displayed on the hero screen. */
+  passiveName?: string;
   description: string;
-  /** Robe / armor below the neck, facing right, 2 walk frames. Fitted to the hero's scaled body box. */
+  /** Robe / armor below the neck: 16 px wide, facing right, 2 walk frames. */
   body: SpriteDef;
   shemagh: ShemaghDef;
-  /** Overall proportions (1 = the standard 16 × 21 px hero). */
+  /** Body horizontal proportion multiplier (default 1). */
   bodyWidthScale?: number;
+  /** Body vertical proportion multiplier (default 1). */
   bodyHeightScale?: number;
-  /** Shemagh size; defaults to the body scale. Smaller heads read as giants, bigger ones as small. */
-  headWidthScale?: number;
-  headHeightScale?: number;
-  /** Collision radius multiplier. */
+  /** Collision radius multiplier (default 1). */
   hitboxScale?: number;
+  /** Optional rectangular pixel glasses with animated lens glint. */
   glasses?: boolean | GlassesDef;
-  longHair?: boolean | HairDef;
-  /** true, or a color. */
+  /** Optional physics-swaying long hair emerging underneath the shemagh. */
+  longHair?: boolean | LongHairDef;
+  /** Optional pixel mustache overlay (true = default dark brown/black or hex color). */
   mustache?: boolean | string;
+  /** Optional short pixel beard overlay (true = default dark brown/black or hex color). */
   beard?: boolean | string;
-  perk?: HeroPerk;
-  /** AbilityDef id. */
-  special: string;
   weapon: string;
+  /** Special active ability id in ABILITIES. */
+  ability: string;
   bonuses: StatMods;
+  /** Optional state-dependent passive bonuses (e.g. Berserker Grit scaling with missing HP). */
+  dynamicMods?: (player: PlayerView) => StatMods;
   unlock?: UnlockRule;
 }
 
@@ -328,13 +335,10 @@ export interface Enemy {
   slowTime: number;
   slowFactor: number;
   freeze: number;
-  /** Seconds left unable to act (bosses recover quickly). */
-  stun: number;
-  /** Weak-point mark: seconds left and damage multiplier. */
-  mark: number;
-  markMult: number;
-  /** Guard broken: no knockback resistance and +20% damage taken. */
-  broken: number;
+  /** Weak-point lock-on timer (Abd's Tactical Scan: takes 1.75x damage). */
+  marked: number;
+  /** Shield-broken timer (Hanbala's Warcry: takes 1.35x damage & loses knockback resist). */
+  shattered: number;
   age: number;
   life: number;
   facing: number;
@@ -448,8 +452,6 @@ export interface StageDef {
   waves: Wave[];
   events: StageEvent[];
   finalBoss: string;
-  /** Hero speed multiplier at a world position (e.g. 0.75 in water). */
-  terrain?: (x: number, y: number) => number;
   /** Localized name shown under the title. */
   nameAr?: string;
   /** Screen-space scenery drawn over the arena edges (rock walls, sky…). Keep the center clear. */
@@ -567,8 +569,7 @@ export interface DamageOpts {
   dirX?: number;
   dirY?: number;
   crit?: boolean;
-  /** Credited with the damage (weapon or run ability). */
-  weapon?: { damageDealt: number } | null;
+  weapon?: WeaponInstance | null;
   quiet?: boolean;
   /** Suppress the floating damage number (e.g. screen clears). */
   noNumber?: boolean;
@@ -629,41 +630,38 @@ export interface GameAPI {
   addXp: (amount: number) => void;
   addGold: (amount: number) => void;
   vacuum: () => void;
+  /** Pulls magnetic pickups within `radius` of `(x, y)` toward the player. */
+  vacuumRadius: (x: number, y: number, radius: number) => void;
   bomb: (damage: number) => void;
   freezeAll: (seconds: number) => void;
   openChest: () => void;
-
-  /* ---- abilities ---- */
-  readonly level: number;
-  readonly character: CharacterDef;
-  /** Hits the hero can absorb (Shield Ward). */
-  wards: number;
-  /** Timed stat bonus; re-adding the same id refreshes it. `color` adds an aura. */
-  addBuff: (id: string, seconds: number, mods: StatMods, color?: string) => void;
-  /** Calls fn every step for `seconds`; k runs 0 → 1. */
-  during: (seconds: number, fn: (dt: number, k: number) => void) => void;
-  /** Invulnerability without the hurt blink. */
-  guard: (seconds: number) => void;
-  /** Rushes the hero `distance` px along a direction. */
-  dash: (dx: number, dy: number, distance: number, seconds: number) => void;
-  resetDash: () => void;
-  hop: (seconds: number, height: number) => void;
-  spinHero: (seconds: number) => void;
-  afterimage: (color: string) => void;
-  /** Lights up the hero's glasses. */
-  gleam: (seconds: number) => void;
-  stun: (e: Enemy, seconds: number) => void;
-  slow: (e: Enemy, factor: number, seconds: number) => void;
-  mark: (e: Enemy, mult: number, seconds: number) => void;
-  breakGuard: (e: Enemy, seconds: number) => void;
-  clearShotsNear: (x: number, y: number, r: number) => void;
-  slowShots: (factor: number, seconds: number) => void;
-  pullGems: (x: number, y: number, r: number) => void;
-  /** Nearby non-boss enemies chase this point instead of the hero. */
-  taunt: (x: number, y: number, r: number, seconds: number) => void;
+  /** Floating word callout ("DODGE!", "BREAK!", "WARD!"…). */
+  callout: (x: number, y: number, text: string, color?: 'cyan' | 'gold' | 'red' | 'green') => void;
+  /** Temporary stat buff (e.g. Fury, Speed Surge). */
+  addBuff: (id: string, duration: number, mods: StatMods, auraColor?: string) => void;
+  /** Deletes enemy projectiles within radius of (x, y). */
+  clearEnemyShotsIn: (x: number, y: number, radius: number) => number;
+  /** Slows all enemy projectiles for `duration` seconds (`factor` = 0.4 means 60% slower). */
+  slowEnemyShots: (duration: number, factor: number) => void;
+  /** Grants invulnerability frames to the player. */
+  setInvuln: (seconds: number) => void;
+  /** Moves player smoothly/rapidly along a dash vector for `duration` seconds. */
+  dashMove: (dx: number, dy: number, speed: number, duration: number, color?: string) => void;
+  /** Visual leap arc (used by Imperial Ground Slam). */
+  leap: (duration: number, height: number) => void;
+  /** Visual hero spin + afterimage trail (used by Wind Blade Vortex). */
+  spinHero: (duration: number, color?: string) => void;
+  /** Brief lens glint flash on glasses (used by Tactical Scan). */
+  glintGlasses: (duration: number) => void;
+  /** Spawns a taunting mirage clone that draws enemies in and explodes. */
+  spawnDecoy: (x: number, y: number, duration: number, damage: number, radius: number) => void;
+  /** Grants orbiting shield charges (absorbs hits). */
+  addShield: (charges: number, maxCharges: number) => void;
+  /** Returns current orbiting shield charges. */
+  readonly shieldCharges: number;
+  /** Reduces active weapon timers by a fraction (0..1). */
+  reduceWeaponTimers: (fraction: number) => void;
 }
-
-export type ActionId = 'special' | 'dash' | 'overdrive';
 
 export type RunMode = 'standard' | 'quick' | 'endless';
 
@@ -676,12 +674,12 @@ export interface RunConfig {
 export type Choice =
   | { kind: 'weapon'; id: string; level: number; isNew: boolean }
   | { kind: 'passive'; id: string; level: number; isNew: boolean }
-  | { kind: 'ability'; id: string; level: number; isNew: boolean }
+  | { kind: 'runAbility'; id: string; level: number; isNew: boolean }
   | { kind: 'gold'; amount: number }
   | { kind: 'food'; amount: number };
 
 export interface ChestReward {
-  kind: 'weapon' | 'passive' | 'ability' | 'evolution' | 'gold';
+  kind: 'weapon' | 'passive' | 'runAbility' | 'evolution' | 'gold';
   id?: string;
   level?: number;
   amount?: number;
@@ -712,6 +710,10 @@ export interface SlotView {
   level: number;
   max: number;
   evolved?: boolean;
+  /** 0..1 cooldown remaining (optional, used by Tactical Run Ability slots). */
+  cdFrac?: number;
+  /** Optional counter badge (e.g. Shield Ward charges). */
+  badge?: number;
 }
 
 export interface HudState {
@@ -727,11 +729,14 @@ export interface HudState {
   gold: number;
   weapons: SlotView[];
   passives: SlotView[];
-  abilities: SlotView[];
-  /** `ready` runs 0 → 1, `left` is seconds. */
-  special: { id: string; ready: number; left: number };
-  dash: { ready: number; left: number };
-  overdrive: { charge: number; active: number };
+  runAbilities: SlotView[];
+  /** Active Hero Special state */
+  special: { id: string; cd: number; maxCd: number; active: boolean };
+  /** Universal Dash state */
+  dash: { cd: number; maxCd: number };
+  /** Petra Overdrive gauge (0..100) and remaining active seconds */
+  overdrive: { charge: number; active: number; maxActive: number };
+  shieldCharges: number;
   boss: { name: string; hp: number; maxHp: number } | null;
   /** The stage's final boss is on the field. */
   finalBoss: boolean;

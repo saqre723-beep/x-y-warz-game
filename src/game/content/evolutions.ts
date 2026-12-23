@@ -3,7 +3,7 @@
  * turns into `weapon`. Evolved weapons are defined right here, next to their recipe.
  */
 import type { EvolutionDef } from '../types';
-import { ICON_AXE, ICON_BOLT, ICON_FROST, ICON_HALO, ICON_LANTERN, ICON_LASH, ICON_LIGHTNING, ICON_X, P_GIANT_CRESCENT, P_INFERNO_FLASK, P_ROYAL_KHANJAR, P_STAR, P_XBLADE, recolor } from './art';
+import { ICON_CRIMSON_LASH, ICON_HALO, ICON_INFERNO, ICON_OASIS_ZERO, ICON_STARFALL, ICON_TEMPEST, ICON_TWIN_CRESCENT, ICON_X, P_GIANT_CRESCENT, P_INFERNO_FLASK, P_ROYAL_KHANJAR, P_STAR, P_XBLADE } from './art';
 import { bolt, chainLightning, flask, frostAura, orbit, radialBurst, singularity, whip } from './behaviors';
 
 export const EVOLUTIONS: EvolutionDef[] = [
@@ -14,7 +14,7 @@ export const EVOLUTIONS: EvolutionDef[] = [
       id: 'crimson_rose_lash',
       name: 'Crimson Rose Lash',
       description: 'Twin rose-red sweeps that crit and steal life.',
-      icon: recolor(ICON_LASH, { r: '#ff2e55', w: '#ffc0cc', b: '#5a1022' }, '#ffd34d'),
+      icon: ICON_CRIMSON_LASH,
       color: '#ff3b5c',
       base: { damage: 52, cooldown: 0.95, amount: 2, area: 1.55, knockback: 90, critChance: 0.25, critMult: 2 },
       levels: [],
@@ -42,7 +42,7 @@ export const EVOLUTIONS: EvolutionDef[] = [
       id: 'starfall_of_petra',
       name: 'Starfall of Petra',
       description: 'A ceaseless beam of homing starlight.',
-      icon: recolor(ICON_BOLT, { c: '#ffd34d', b: '#c91f2a' }, '#ffd34d'),
+      icon: ICON_STARFALL,
       color: '#ffd34d',
       base: { damage: 30, cooldown: 0.1, amount: 1, speed: 250, duration: 1.3, pierce: 4, knockback: 15 },
       levels: [],
@@ -56,7 +56,7 @@ export const EVOLUTIONS: EvolutionDef[] = [
       id: 'twin_crescent_storm',
       name: 'Twin Crescent Storm',
       description: 'Giant piercing crescents launched all around.',
-      icon: recolor(ICON_AXE, { s: '#b46bff', w: '#f4e6ff' }, '#ffd34d'),
+      icon: ICON_TWIN_CRESCENT,
       color: '#d7a8ff',
       base: { damage: 60, cooldown: 1.8, amount: 9, area: 1.9, speed: 150, duration: 1.8, knockback: 70 },
       levels: [],
@@ -70,7 +70,7 @@ export const EVOLUTIONS: EvolutionDef[] = [
       id: 'midnight_oasis_zero',
       name: 'Midnight Oasis Zero',
       description: 'A shattering midnight ice prison that freezes foes.',
-      icon: recolor(ICON_FROST, { w: '#ffffff', i: '#bff4ff', c: '#1e63ff' }, '#ffd34d'),
+      icon: ICON_OASIS_ZERO,
       color: '#bff4ff',
       base: { damage: 17, cooldown: 3.2, amount: 1, area: 1, hitDelay: 0.35 },
       levels: [],
@@ -84,7 +84,7 @@ export const EVOLUTIONS: EvolutionDef[] = [
       id: 'al_khazneh_inferno',
       name: 'Al-Khazneh Inferno',
       description: 'Roaring blue-amber infernos that expand and hunt.',
-      icon: recolor(ICON_LANTERN, { o: '#3a7bff', y: '#ffe9a0', r: '#1a3fc0' }, '#ffd34d'),
+      icon: ICON_INFERNO,
       color: '#4f9bff',
       tags: ['fire'],
       base: { damage: 17, cooldown: 2.4, amount: 4, area: 1.45, duration: 3.6, hitDelay: 0.3 },
@@ -106,7 +106,7 @@ export const EVOLUTIONS: EvolutionDef[] = [
       id: 'tempest_of_ad_deir',
       name: 'Tempest of Ad-Deir',
       description: 'Relentless storm chains that detonate on crowds.',
-      icon: recolor(ICON_LIGHTNING, { y: '#6ff7ff' }, '#ffd34d'),
+      icon: ICON_TEMPEST,
       color: '#6ff7ff',
       base: { damage: 55, cooldown: 0.6, amount: 3, area: 1.1, pierce: 3, knockback: 40 },
       levels: [],

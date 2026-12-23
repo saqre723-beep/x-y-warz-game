@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CHARACTERS, ENEMIES, ENEMY_MAP, EVOLUTIONS, PASSIVES, PASSIVE_MAP, RUN_ABILITIES, STAGES, WEAPONS, WEAPON_MAP } from '../game/content';
+import { ABILITY_MAP, CHARACTERS, ENEMIES, ENEMY_MAP, EVOLUTIONS, PASSIVES, PASSIVE_MAP, RUN_ABILITIES, STAGES, WEAPONS, WEAPON_MAP } from '../game/content';
 import { audio } from '../game/audio/audio';
 import { isCharacterUnlocked, isStageUnlocked } from '../game/meta/save';
 import type { SpriteDef } from '../game/types';
@@ -7,20 +7,20 @@ import { cn } from '../utils/cn';
 import { PixelSprite, ScreenFrame, useSave } from './common';
 import HeroSprite from './HeroSprite';
 
-const TABS = ['Weapons', 'Evolutions', 'Passives', 'Skills', 'Enemies', 'Characters', 'Stages'] as const;
+const TABS = ['Weapons', 'Evolutions', 'Passives', 'Tactical', 'Enemies', 'Characters', 'Stages'] as const;
 type Tab = (typeof TABS)[number];
 
-function Entry({ icon, picture, name, text, known, extra, animate, scale = 3 }: {
+function Entry({ icon, picture, name, text, known, extra, animate, scale = 2.4 }: {
   icon?: SpriteDef; picture?: ReactNode; name: string; text: string; known: boolean; extra?: ReactNode; animate?: boolean; scale?: number;
 }) {
   return (
-    <div className={cn('px-card flex items-start gap-2 p-1.5', !known && 'opacity-60')}>
-      <div className="flex w-12 shrink-0 justify-center pt-1">
+    <div className={cn('px-card flex items-start gap-2.5 p-2', !known && 'opacity-60')}>
+      <div className="flex w-12 shrink-0 justify-center pt-0.5">
         {picture ?? (icon && <PixelSprite def={icon} scale={scale} dim={!known} animate={animate && known} />)}
       </div>
       <div className="min-w-0">
-        <div className="text-[10px] text-[#8ef2ff] sm:text-[15px]">{known ? name : '???'}</div>
-        <p className="text-[10px] leading-snug text-[#ecd2ba]">{known ? text : 'Not discovered yet.'}</p>
+        <div className="text-[13px] font-extrabold text-[#8ef2ff] sm:text-[14px]">{known ? name : '???'}</div>
+        <p className="text-[11px] font-semibold leading-snug text-[#ecd2ba]">{known ? text : 'Not discovered yet.'}</p>
         {extra}
       </div>
     </div>
@@ -36,7 +36,7 @@ export default function CollectionScreen({ onBack }: { onBack: () => void }) {
     Weapons: `${WEAPONS.filter((w) => seen.weapons.includes(w.id)).length}/${WEAPONS.length}`,
     Evolutions: `${EVOLUTIONS.filter((e) => seen.weapons.includes(e.weapon.id)).length}/${EVOLUTIONS.length}`,
     Passives: `${PASSIVES.filter((p) => seen.passives.includes(p.id)).length}/${PASSIVES.length}`,
-    Skills: `${RUN_ABILITIES.filter((a) => seen.abilities.includes(a.id)).length}/${RUN_ABILITIES.length}`,
+    Tactical: `${RUN_ABILITIES.filter((r) => (seen.runAbilities ?? []).includes(r.id)).length}/${RUN_ABILITIES.length}`,
     Enemies: `${ENEMIES.filter((e) => seen.enemies.includes(e.id)).length}/${ENEMIES.length}`,
     Characters: `${CHARACTERS.filter((c) => isCharacterUnlocked(save, c)).length}/${CHARACTERS.length}`,
     Stages: `${STAGES.filter((s) => seen.stages.includes(s.id)).length}/${STAGES.length}`,
@@ -99,8 +99,19 @@ export default function CollectionScreen({ onBack }: { onBack: () => void }) {
           PASSIVES.map((p) => (
             <Entry key={p.id} icon={p.icon} name={p.name} text={p.description} known={seen.passives.includes(p.id)} />
           ))}
-        {tab === 'Skills' &&
-          RUN_ABILITIES.map((a) => <Entry key={a.id} icon={a.icon} name={a.name} text={a.description} known={seen.abilities.includes(a.id)} />)}
+        {tab === 'Tactical' &&
+          RUN_ABILITIES.map((r) => (
+            <Entry
+              key={r.id}
+              icon={r.icon}
+              name={r.name}
+              text={r.description}
+              known={(seen.runAbilities ?? []).includes(r.id)}
+              extra={(seen.runAbilities ?? []).includes(r.id) && r.nameAr && (
+                <span lang="ar" dir="rtl" className="arabic block text-[11px] text-[#ffd34d]">{r.nameAr}</span>
+              )}
+            />
+          ))}
         {tab === 'Enemies' &&
           ENEMIES.map((e) => (
             <Entry
@@ -115,15 +126,27 @@ export default function CollectionScreen({ onBack }: { onBack: () => void }) {
             />
           ))}
         {tab === 'Characters' &&
-          CHARACTERS.map((c) => (
-            <Entry
-              key={c.id}
-              picture={<HeroSprite hero={c} scale={2} animate={isCharacterUnlocked(save, c)} dim={!isCharacterUnlocked(save, c)} className="-ml-4" />}
-              name={`${c.name} the ${c.title}`}
-              text={c.description}
-              known={isCharacterUnlocked(save, c)}
-            />
-          ))}
+          CHARACTERS.map((c) => {
+            const ab = ABILITY_MAP.get(c.ability);
+            const open = isCharacterUnlocked(save, c);
+            return (
+              <Entry
+                key={c.id}
+                picture={<HeroSprite hero={c} scale={1.7} animate={open} dim={!open} className="-ml-3" />}
+                name={`${c.name} the ${c.title}`}
+                text={c.description}
+                known={open}
+                extra={
+                  open && (
+                    <div className="mt-0.5 text-[10px] text-[#ffd34d]">
+                      {c.nameAr && <span lang="ar" dir="rtl" className="arabic mr-1.5 text-[11px]">{c.nameAr}</span>}
+                      {ab && <span>• Special: {ab.name}</span>}
+                    </div>
+                  )
+                }
+              />
+            );
+          })}
         {tab === 'Stages' &&
           STAGES.map((s) => (
             <Entry

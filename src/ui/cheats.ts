@@ -10,17 +10,11 @@ export function unlockAll() {
     d.seen = {
       weapons: ALL_WEAPONS.map((w) => w.id),
       passives: PASSIVES.map((p) => p.id),
+      runAbilities: RUN_ABILITIES.map((r) => r.id),
       enemies: ENEMIES.map((e) => e.id),
       stages: STAGES.map((s) => s.id),
-      abilities: RUN_ABILITIES.map((a) => a.id),
     };
     d.gold += 10000;
-  });
-}
-
-export function unlockHeroes() {
-  saveStore.update((d) => {
-    d.unlockedCharacters = CHARACTERS.map((c) => c.id);
   });
 }
 

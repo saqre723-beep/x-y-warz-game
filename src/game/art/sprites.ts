@@ -1,8 +1,10 @@
 import type { SpriteDef } from '../types';
 
 export interface SpriteImage {
+  /** Logical world width & height (the backing canvas is `w * res` × `h * res`). */
   w: number;
   h: number;
+  res: number;
   frames: HTMLCanvasElement[];
   flipped: HTMLCanvasElement[];
 }
@@ -18,11 +20,12 @@ export function makeCanvas(w: number, h: number): HTMLCanvasElement {
 
 export function ctx2d(c: HTMLCanvasElement): CanvasRenderingContext2D {
   const g = c.getContext('2d')!;
-  g.imageSmoothingEnabled = false;
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
   return g;
 }
 
-/** Builds (and caches) the canvases for a sprite, optionally tinted (hit flash, freeze…). */
+/** Builds (and caches) HD offscreen canvases for a sprite, optionally tinted (hit flash, freeze…). */
 export function getSprite(def: SpriteDef, tint?: string): SpriteImage {
   let byTint = cache.get(def);
   if (!byTint) cache.set(def, (byTint = new Map()));
@@ -36,8 +39,30 @@ export function getSprite(def: SpriteDef, tint?: string): SpriteImage {
 }
 
 function buildSprite(def: SpriteDef): SpriteImage {
-  const outline = def.outline === undefined ? '#07040d' : def.outline;
-  const grids = def.frames.map((rows) => {
+  if (def.vector) {
+    const { w, h, draw } = def.vector;
+    const count = def.vector.frames ?? 1;
+    const res = def.vector.res ?? 3;
+    const cw = Math.max(1, Math.ceil(w * res));
+    const ch = Math.max(1, Math.ceil(h * res));
+    const frames: HTMLCanvasElement[] = [];
+    for (let f = 0; f < count; f++) {
+      const c = makeCanvas(cw, ch);
+      const g = ctx2d(c);
+      g.scale(res, res);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      draw(g, f, w, h);
+      frames.push(c);
+    }
+    return { w, h, res, frames, flipped: frames.map(flipCanvas) };
+  }
+
+  // Legacy grid-sprite fallback (so any custom grid sprites still render cleanly).
+  const palette = def.palette ?? {};
+  const rawFrames = def.frames ?? [['.']];
+  const outline = def.outline === undefined ? '#16101c' : def.outline;
+  const grids = rawFrames.map((rows) => {
     if (!def.mirror) return rows;
     const half = Math.max(...rows.map((r) => r.length));
     return rows.map((r) => {
@@ -50,17 +75,17 @@ function buildSprite(def: SpriteDef): SpriteImage {
   const pad = outline ? 1 : 0;
   const W = width + pad * 2;
   const H = height + pad * 2;
+  const res = 3;
 
   const frames = grids.map((rows) => {
-    const c = makeCanvas(W, H);
+    const c = makeCanvas(W * res, H * res);
     const g = ctx2d(c);
+    g.scale(res, res);
     const solid = new Uint8Array(W * H);
     for (let y = 0; y < rows.length; y++) {
       for (let x = 0; x < rows[y].length; x++) {
-        const color = def.palette[rows[y][x]];
+        const color = palette[rows[y][x]];
         if (!color) continue;
-        g.fillStyle = color;
-        g.fillRect(x + pad, y + pad, 1, 1);
         solid[(y + pad) * W + x + pad] = 1;
       }
     }
@@ -75,15 +100,27 @@ function buildSprite(def: SpriteDef): SpriteImage {
             (y > 0 && solid[(y - 1) * W + x]) ||
             (y < H - 1 && solid[(y + 1) * W + x])
           ) {
-            g.fillRect(x, y, 1, 1);
+            g.beginPath();
+            g.roundRect(x - 0.1, y - 0.1, 1.2, 1.2, 0.35);
+            g.fill();
           }
         }
+      }
+    }
+    for (let y = 0; y < rows.length; y++) {
+      for (let x = 0; x < rows[y].length; x++) {
+        const color = palette[rows[y][x]];
+        if (!color) continue;
+        g.fillStyle = color;
+        g.beginPath();
+        g.roundRect(x + pad - 0.05, y + pad - 0.05, 1.1, 1.1, 0.25);
+        g.fill();
       }
     }
     return c;
   });
 
-  return { w: W, h: H, frames, flipped: frames.map(flipCanvas) };
+  return { w: W, h: H, res, frames, flipped: frames.map(flipCanvas) };
 }
 
 function flipCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
@@ -105,5 +142,5 @@ function tintSprite(base: SpriteImage, tint: string): SpriteImage {
     g.fillRect(0, 0, c.width, c.height);
     return c;
   };
-  return { w: base.w, h: base.h, frames: base.frames.map(apply), flipped: base.flipped.map(apply) };
+  return { w: base.w, h: base.h, res: base.res, frames: base.frames.map(apply), flipped: base.flipped.map(apply) };
 }

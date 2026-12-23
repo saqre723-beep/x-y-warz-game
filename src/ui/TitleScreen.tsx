@@ -31,8 +31,8 @@ export default function TitleScreen({ onPlay, go }: { onPlay: () => void; go: (s
     <div className="safe-area absolute inset-0">
       <div className="flex h-full flex-col items-center justify-between px-3 pt-1 pb-2">
         <div className="ui-scale flex w-full flex-col items-center">
-          <Logo className="h-auto w-[min(92%,460px,84vh)]" />
-          <p className="hud-text -mt-1 hidden text-center [@media(min-height:560px)]:block text-[10px] tracking-[0.2em] text-[#ffd0a0]">SURVIVE THE ROSE CITY</p>
+          <Logo className="h-auto w-[min(92%,420px,82vh)]" />
+          <p className="hud-text -mt-1 hidden text-center text-[12px] tracking-[0.22em] text-[#ffd6a8] [@media(min-height:520px)]:block">SURVIVE THE ROSE CITY</p>
         </div>
         <GoldAmount value={save.gold} className="ui-scale hud-text absolute top-2 right-3 text-[15px]" />
 

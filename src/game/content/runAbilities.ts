@@ -1,240 +1,301 @@
 /**
- * Tactical run abilities: found in level-up cards, two slots per run, levels 1-5. They work on their
- * own timer. `levels` holds the absolute values for each level (see RunAbilityStats).
+ * Tactical "Run Abilities" / Relics (Lv 1–5). Offered during level-ups and slotted into the
+ * 2 Tactical Skill slots. Add an entry here and it appears in cards, chests, Collection and Test Lab.
  */
-import type { Enemy, GameAPI, RunAbilityDef } from '../types';
+import type { RunAbilityDef } from '../types';
+import { INK, celEllipse, celRoundRect, flameTongue, inkFill, starPath, vSprite } from '../art/cartoon';
+import { pixelRing } from '../art/draw';
 import { TAU, range } from '../util';
-import { drawGlow, pixelRing } from '../art/draw';
-import { drawHero } from '../sprites';
-import { abilityPower, shockwave } from './abilities';
-import { RA_DECOY, RA_FREEZE, RA_MAGNET, RA_METEOR, RA_OASIS, RA_WARD } from './art';
-
-/** The visible enemy with the most neighbors, from a small random sample. */
-function densest(api: GameAPI, radius: number, samples = 9): Enemy | null {
-  let best: Enemy | null = null;
-  let most = 0;
-  for (const e of api.randomVisible(samples)) {
-    const n = api.inRadius(e.x, e.y, radius).length;
-    if (n > most) {
-      most = n;
-      best = e;
-    }
-  }
-  return best;
-}
 
 export const RUN_ABILITIES: RunAbilityDef[] = [
   {
     id: 'mirage_decoy',
     name: 'Mirage Decoy',
     nameAr: 'سراب الشماغ',
-    description: 'A shimmering double taunts foes, then explodes after 4s.',
-    icon: RA_DECOY,
-    color: '#8ef6ff',
+    description: 'Periodically spawns a shimmering shemagh decoy that taunts foes and detonates in a sandstone blast.',
+    color: '#ff9a5a',
+    icon: vSprite(16, 16, (g) => {
+      // Shimmering cyan mirage silhouette wearing a red-and-white shemagh & black agal
+      celEllipse(g, 8, 12.2, 4.6, 2.4, '#5ff2ff', '#1680a8', '#ffffff', 0.9, INK);
+      celEllipse(g, 8, 6.2, 4.8, 4.2, '#f4f1ea', '#e03131', '#ffffff', 1.0, INK);
+      g.fillStyle = '#e03131';
+      g.fillRect(5.2, 5.0, 2.0, 2.0);
+      g.fillRect(8.8, 5.0, 2.0, 2.0);
+      celRoundRect(g, 4.2, 3.2, 7.6, 1.8, 0.8, '#151518', '#08050b', '#606070', 0.6, INK);
+      celEllipse(g, 8, 7.4, 2.6, 1.8, '#7dfcff', '#2298b8', '#ffffff', 0.65, INK);
+    }),
     levels: [
-      { text: 'Decoy every 16s', cooldown: 16, power: 45, radius: 58, duration: 4 },
-      { text: 'Bigger, stronger blast', cooldown: 15, power: 65, radius: 66, duration: 4 },
-      { text: 'Decoy every 13s', cooldown: 13, power: 85, radius: 72, duration: 4 },
-      { text: 'Bigger, stronger blast', cooldown: 12, power: 115, radius: 82, duration: 4 },
-      { text: 'Decoy every 10s, huge blast', cooldown: 10, power: 150, radius: 95, duration: 4 },
+      { cooldown: 16, power: 60, radius: 75, duration: 4, text: 'Decoy lasts 4s and blasts foes (16s CD).' },
+      { cooldown: 14, power: 85, radius: 85, duration: 4, text: 'Stronger blast, faster cooldown (14s).' },
+      { cooldown: 12.5, power: 115, radius: 95, duration: 4.2, text: 'Wider taunt & blast radius (12.5s).' },
+      { cooldown: 11, power: 145, radius: 105, duration: 4.5, text: 'Heavy sandstone explosion (11s).' },
+      { cooldown: 9.5, power: 185, radius: 120, duration: 4.5, text: 'Massive mirage blast every 9.5s.' },
     ],
-    fire(a, api, s) {
-      if (!api.nearest(api.player.x, api.player.y, 1, 200).length) return false;
-      const { x, y, facing } = api.player;
-      const hero = api.character;
-      const life = s.duration!;
-      api.sfx('decoy');
-      api.taunt(x, y, 150, life);
-      api.effect({
-        life,
-        draw: (g, t) => {
-          const time = t * life;
-          const warn = t > 0.8 && Math.floor(time * 14) % 2 === 0;
-          g.globalAlpha = 0.55 + Math.sin(time * 9) * 0.2;
-          drawHero(g, hero, x + Math.sin(time * 22) * 0.8, y, { facing, frame: 0, time, windX: -0.5, windY: 0 }, { tint: warn ? 'rgba(255,240,200,0.9)' : 'rgba(110,235,255,0.42)', outline: '#1f6f80' });
-          g.globalAlpha = 0.6;
-          pixelRing(g, x, y + 10, 14 + Math.sin(time * 5) * 2, '#8ef6ff', 1, 3, time * 2);
-        },
-      });
-      api.after(life, () => {
-        const r = s.radius! * (1 + api.stats.area);
-        api.sfx('bomb');
-        api.shake(4);
-        shockwave(api, x, y, r, '#ffe0a8', '#d8804a');
-        api.particles(x, y, '#e8b080', 40, 150);
-        for (const e of api.inRadius(x, y, r)) api.damage(e, abilityPower(api, s.power!), { weapon: a, knockback: 200, dirX: e.x - x, dirY: e.y - y, quiet: true });
-      });
+    trigger(_inst, api, lvl) {
+      const p = api.player;
+      const dist = 24;
+      const x = p.x - p.dirX * dist;
+      const y = p.y - p.dirY * dist;
+      api.spawnDecoy(x, y, lvl.duration ?? 4, lvl.power * (1 + api.stats.might), (lvl.radius ?? 80) * (1 + api.stats.area * 0.4));
+      api.sfx('nova');
     },
   },
   {
-    id: 'time_freeze',
+    id: 'time_freeze_pulse',
     name: 'Time Freeze Pulse',
     nameAr: 'نبضة التجميد',
-    description: 'A wide pulse freezes every foe it reaches.',
-    icon: RA_FREEZE,
-    color: '#8fe4ff',
+    description: 'Periodically emits a frost-time ring that freezes enemies inside for 1.5–2.5s.',
+    color: '#7fe9ff',
+    icon: vSprite(16, 16, (g) => {
+      celEllipse(g, 8, 8, 6.4, 6.4, '#3aa8ff', '#1654a8', '#c8f6ff', 1.1, INK);
+      starPath(g, 8, 8, 5.0, 1.8, 6, 0);
+      inkFill(g, '#ffffff', 0.7);
+      celEllipse(g, 8, 8, 1.6, 1.6, '#ffd34d', '#9a5a14', '#ffffff', 0.6, INK);
+    }),
     levels: [
-      { text: '1.5s freeze every 25s', cooldown: 25, radius: 120, duration: 1.5 },
-      { text: '1.75s freeze, wider', cooldown: 24, radius: 135, duration: 1.75 },
-      { text: '2s freeze every 22s', cooldown: 22, radius: 150, duration: 2 },
-      { text: '2.25s freeze, wider', cooldown: 21, radius: 170, duration: 2.25 },
-      { text: '2.5s freeze every 18s', cooldown: 18, radius: 195, duration: 2.5 },
+      { cooldown: 25, power: 18, radius: 105, duration: 1.5, text: 'Freezes foes in a ring for 1.5s (25s CD).' },
+      { cooldown: 22, power: 26, radius: 120, duration: 1.75, text: '1.75s freeze, wider ring (22s CD).' },
+      { cooldown: 19, power: 36, radius: 135, duration: 2.0, text: '2.0s freeze & crisp shatter damage (19s CD).' },
+      { cooldown: 17, power: 48, radius: 150, duration: 2.25, text: '2.25s freeze, huge ring (17s CD).' },
+      { cooldown: 15, power: 62, radius: 170, duration: 2.5, text: '2.5s deep freeze every 15s.' },
     ],
-    fire(_a, api, s) {
-      const { x, y } = api.player;
-      const r = s.radius! * (1 + api.stats.area * 0.5);
-      const list = api.inRadius(x, y, r);
-      if (list.length < 4) return false;
+    trigger(_inst, api, lvl) {
+      const p = api.player;
+      const r = (lvl.radius ?? 110) * (1 + api.stats.area * 0.4);
+      const freeze = lvl.duration ?? 1.5;
+      const dmg = lvl.power * (1 + api.stats.might);
       api.sfx('freeze');
-      shockwave(api, x, y, r, '#e8fbff', '#5fb8ff', 0.5);
-      for (const e of list) e.freeze = Math.max(e.freeze, e.boss ? s.duration! * 0.3 : s.duration!);
+      for (const e of api.inRadius(p.x, p.y, r)) {
+        e.freeze = Math.max(e.freeze, e.boss ? freeze * 0.35 : freeze);
+        api.damage(e, dmg, { quiet: true });
+      }
+      const sx = p.x;
+      const sy = p.y;
+      api.effect({
+        life: 0.55,
+        draw(g, t) {
+          g.globalAlpha = 1 - t;
+          pixelRing(g, sx, sy, 10 + r * t, '#d8fbff', 3);
+          pixelRing(g, sx, sy, 6 + r * t * 0.85, '#3aa0ff', 2, 3, t * 4);
+        },
+      });
     },
   },
   {
-    id: 'meteor_rain',
+    id: 'petra_meteor_rain',
     name: 'Petra Meteor Rain',
     nameAr: 'مطر شهب البتراء',
-    description: 'Rose-gold meteors crash into the densest crowds.',
-    icon: RA_METEOR,
-    color: '#ff9a7a',
+    description: 'Drops glowing rose-gold meteors on dense enemy clusters every few seconds.',
+    color: '#ff7a4a',
+    icon: vSprite(16, 16, (g) => {
+      g.save();
+      g.translate(6.6, 10.2);
+      g.rotate(Math.PI / 4);
+      flameTongue(g, 0, 2.5, 6.4, 11.5, '#ff5a2a', '#ffd34d', 0, 1.0);
+      celEllipse(g, 0, 0.5, 3.2, 3.2, '#ffd34d', '#c85018', '#ffffff', 0.9, INK);
+      g.restore();
+    }),
     levels: [
-      { text: '1 meteor every 5s', cooldown: 5, count: 1, power: 34, radius: 34 },
-      { text: '+1 meteor', cooldown: 5, count: 2, power: 38, radius: 35 },
-      { text: 'Stronger, every 4.4s', cooldown: 4.4, count: 2, power: 50, radius: 39 },
-      { text: '+1 meteor', cooldown: 4.2, count: 3, power: 56, radius: 41 },
-      { text: '+1 meteor, bigger craters', cooldown: 3.6, count: 4, power: 68, radius: 47 },
+      { cooldown: 8.5, power: 42, radius: 34, count: 2, text: 'Drops 2 meteors every 8.5s.' },
+      { cooldown: 7.5, power: 54, radius: 38, count: 3, text: 'Drops 3 meteors every 7.5s.' },
+      { cooldown: 6.5, power: 68, radius: 42, count: 4, text: 'Drops 4 bigger meteors every 6.5s.' },
+      { cooldown: 5.5, power: 84, radius: 46, count: 5, text: 'Drops 5 scorching meteors every 5.5s.' },
+      { cooldown: 4.5, power: 105, radius: 52, count: 6, text: 'Relentless rain of 6 meteors every 4.5s.' },
     ],
-    fire(a, api, s) {
-      if (!api.randomVisible(1).length) return false;
-      for (let i = 0; i < s.count!; i++) {
-        api.after(i * 0.22, () => {
-          const target = densest(api, 34);
-          if (!target) return;
-          const x = target.x + range(-6, 6);
-          const y = target.y + range(-6, 6);
-          const r = s.radius! * (1 + api.stats.area);
-          const fall = 0.5;
+    trigger(_inst, api, lvl) {
+      const count = lvl.count ?? 2;
+      const r = (lvl.radius ?? 36) * (1 + api.stats.area * 0.4);
+      const dmg = lvl.power * (1 + api.stats.might) * (1 + api.stats.burn * 0.5);
+      // Sample visible foes and pick densest spots!
+      const pool = api.randomVisible(Math.min(18, count * 3));
+      const targets: { x: number; y: number }[] = [];
+      const scored = pool
+        .map((e) => ({ x: e.x, y: e.y, score: api.inRadius(e.x, e.y, r * 1.1).length }))
+        .sort((a, b) => b.score - a.score);
+      for (const s of scored) {
+        if (targets.length >= count) break;
+        if (targets.every((t) => Math.hypot(t.x - s.x, t.y - s.y) > r * 0.7)) targets.push({ x: s.x, y: s.y });
+      }
+      while (targets.length < count) {
+        const a = range(0, TAU);
+        const d = range(40, 115);
+        targets.push({ x: api.player.x + Math.cos(a) * d, y: api.player.y + Math.sin(a) * d });
+      }
+
+      targets.forEach((pos, i) => {
+        api.after(i * 0.16, () => {
+          const tx = pos.x;
+          const ty = pos.y;
+          // Telegraph + falling meteor streak (0.36s), then impact blast!
           api.effect({
-            life: fall,
-            ground: true,
-            draw: (g, t) => {
-              g.globalAlpha = 0.25 + t * 0.5;
-              pixelRing(g, x, y, r * (1.15 - t * 0.35), '#ffb08a', 1, 3, t * 3);
-            },
-          });
-          api.effect({
-            life: fall,
-            draw: (g, t) => {
-              const mx = x + (1 - t) * 70;
-              const my = y - (1 - t) * 190;
-              for (let k = 0; k < 9; k++) {
-                g.globalAlpha = 1 - k / 9;
-                g.fillStyle = k < 2 ? '#fff6d0' : k < 5 ? '#ffb04a' : '#ff6a8a';
-                const size = Math.max(2, 9 - k);
-                g.fillRect(Math.round(mx + k * 3.6 - size / 2), Math.round(my - k * 9.6 - size / 2), size, size);
-              }
+            life: 0.36,
+            draw(g, t) {
+              g.globalAlpha = 0.5 + 0.4 * t;
+              pixelRing(g, tx, ty, r * (1 - t * 0.4), '#ff8a4a', 1, 2);
+              const mx = tx + (1 - t) * 70;
+              const my = ty - (1 - t) * 145;
+              g.save();
+              g.lineCap = 'round';
+              // Smooth fiery comet streak
+              g.globalAlpha = 0.6;
+              g.strokeStyle = '#ff5a3a';
+              g.lineWidth = 8;
+              g.beginPath();
+              g.moveTo(mx + 22, my - 46);
+              g.lineTo(mx, my);
+              g.stroke();
+              g.globalAlpha = 0.9;
+              g.strokeStyle = '#ffd34d';
+              g.lineWidth = 4;
+              g.beginPath();
+              g.moveTo(mx + 14, my - 28);
+              g.lineTo(mx, my);
+              g.stroke();
               g.globalAlpha = 1;
-              g.fillStyle = '#7a3230';
-              g.fillRect(Math.round(mx) - 3, Math.round(my) - 3, 6, 6);
-              g.fillStyle = '#ffd9a0';
-              g.fillRect(Math.round(mx) - 3, Math.round(my) - 3, 3, 2);
+              celEllipse(g, mx, my, 5.2, 5.2, '#ffd34d', '#d9421c', '#ffffff', 1.2, INK);
+              g.restore();
             },
           });
-          api.after(fall, () => {
+          api.after(0.36, () => {
             api.sfx('meteor');
-            api.shake(2.5);
-            shockwave(api, x, y, r, '#ffe0b0', '#ff6a6a', 0.35);
-            api.particles(x, y, '#ffb08a', 14, 120);
-            for (const e of api.inRadius(x, y, r)) api.damage(e, abilityPower(api, s.power!), { weapon: a, knockback: 110, dirX: e.x - x, dirY: e.y - y });
+            api.shake(3.5);
+            api.particles(tx, ty, '#ff8a3a', 18, 100);
+            for (const e of api.inRadius(tx, ty, r)) api.damage(e, dmg, { knockback: 110, crit: api.rand() < 0.25 });
+            api.effect({
+              life: 0.34,
+              draw(g, k) {
+                g.globalAlpha = 1 - k;
+                pixelRing(g, tx, ty, 6 + r * k, '#ffd34d', 3);
+                pixelRing(g, tx, ty, 3 + r * k * 0.7, '#ff456a', 2);
+              },
+            });
           });
         });
-      }
+      });
     },
   },
   {
-    id: 'shield_ward',
+    id: 'nabataean_ward',
     name: 'Nabataean Shield Ward',
     nameAr: 'درع نبطي',
-    description: 'An orbiting barrier that absorbs hits and regrows.',
-    icon: RA_WARD,
-    color: '#ffce54',
+    description: 'Generates an orbiting protective barrier that absorbs incoming hits and blasts foes back.',
+    color: '#ffd34d',
+    icon: vSprite(16, 16, (g) => {
+      g.beginPath();
+      g.moveTo(8, 1.4);
+      g.lineTo(13.8, 4.0);
+      g.quadraticCurveTo(13.6, 11.4, 8, 14.8);
+      g.quadraticCurveTo(2.4, 11.4, 2.2, 4.0);
+      g.closePath();
+      inkFill(g, '#ffd34d', 1.1);
+      celEllipse(g, 8, 7.6, 3.2, 3.4, '#5ff2ff', '#1b82a8', '#ffffff', 0.85, INK);
+    }),
     levels: [
-      { text: 'Absorbs 1 hit, regrows in 16s', cooldown: 16, count: 1 },
-      { text: 'Regrows in 13s', cooldown: 13, count: 1 },
-      { text: 'Holds 2 shields', cooldown: 12, count: 2 },
-      { text: 'Regrows in 10s', cooldown: 10, count: 2 },
-      { text: 'Holds 3 shields, 8s', cooldown: 8, count: 3 },
+      { cooldown: 18, power: 1, text: '1 orbiting ward shield (recharges every 18s).' },
+      { cooldown: 14, power: 1, text: 'Faster shield recharge (14s).' },
+      { cooldown: 13, power: 2, text: 'Holds up to 2 ward shields (13s recharge).' },
+      { cooldown: 10, power: 2, text: 'Up to 2 ward shields, 10s recharge.' },
+      { cooldown: 8, power: 3, text: 'Up to 3 ward shields, rapid 8s recharge.' },
     ],
-    // The timer only runs down while a shield is missing.
-    update(a, api, s) {
-      if (api.wards >= s.count!) a.timer = s.cooldown;
-    },
-    fire(_a, api, s) {
-      if (api.wards >= s.count!) return;
-      api.wards++;
-      api.sfx('ward');
-      api.particles(api.player.x, api.player.y, '#ffce54', 12, 60);
+    update(inst, api, lvl, dt) {
+      const maxCharges = lvl.power;
+      // Grant initial shield immediately when acquired.
+      if (!inst.state.inited) {
+        inst.state.inited = true;
+        api.addShield(1, maxCharges);
+        inst.timer = lvl.cooldown;
+        return;
+      }
+      if (api.shieldCharges >= maxCharges) {
+        inst.timer = lvl.cooldown;
+        return;
+      }
+      inst.timer -= dt;
+      if (inst.timer <= 0) {
+        inst.timer = lvl.cooldown;
+        api.addShield(1, maxCharges);
+        api.sfx('ward');
+        api.particles(api.player.x, api.player.y, '#ffd34d', 10, 50);
+      }
     },
   },
   {
     id: 'healing_oasis',
     name: 'Healing Oasis',
     nameAr: 'واحة الشفاء',
-    description: 'A glowing oasis blooms underfoot: heals you, repels foes.',
-    icon: RA_OASIS,
-    color: '#7af0a0',
+    description: 'Periodically blooms a glowing oasis circle underfoot that heals HP and gently repels enemies.',
+    color: '#4af0a0',
+    icon: vSprite(16, 16, (g) => {
+      // Shimmering desert oasis pool + graceful cartoon palm
+      celEllipse(g, 8, 11.8, 6.2, 2.8, '#3ef2c8', '#148a7a', '#d8ffff', 1.0, INK);
+      g.strokeStyle = '#8a5524';
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.moveTo(7.4, 10.6);
+      g.quadraticCurveTo(6.6, 6.8, 8.2, 4.6);
+      g.stroke();
+      for (const [a, len] of [[-2.5, 4.6], [-1.9, 4.4], [-0.9, 4.4], [-0.4, 4.6]] as const) {
+        g.strokeStyle = '#38d868';
+        g.lineWidth = 2.0;
+        g.beginPath();
+        g.moveTo(8.2, 4.8);
+        g.quadraticCurveTo(8.2 + Math.cos(a) * len * 0.6, 4.8 + Math.sin(a) * len * 0.6 - 1, 8.2 + Math.cos(a) * len, 4.8 + Math.sin(a) * len + 1);
+        g.stroke();
+      }
+    }),
     levels: [
-      { text: 'Heals 4 HP/s for 4s', cooldown: 24, power: 4, radius: 42, duration: 4 },
-      { text: 'Heals 5 HP/s, wider', cooldown: 23, power: 5, radius: 47, duration: 4.5 },
-      { text: 'Heals 6 HP/s every 20s', cooldown: 20, power: 6, radius: 52, duration: 5 },
-      { text: 'Heals 8 HP/s, wider', cooldown: 19, power: 8, radius: 58, duration: 5 },
-      { text: 'Heals 10 HP/s every 16s', cooldown: 16, power: 10, radius: 66, duration: 6 },
+      { cooldown: 22, power: 6, radius: 42, duration: 4, text: 'Blooms for 4s, healing & repelling foes (22s CD).' },
+      { cooldown: 19, power: 8, radius: 48, duration: 4.5, text: 'Stronger healing & wider oasis (19s CD).' },
+      { cooldown: 17, power: 10, radius: 54, duration: 5, text: 'Lasts 5s with stronger repulsion (17s CD).' },
+      { cooldown: 15, power: 12, radius: 60, duration: 5.5, text: 'Lush 5.5s sanctuary every 15s.' },
+      { cooldown: 13, power: 15, radius: 68, duration: 6, text: 'Radiant 6s oasis every 13s.' },
     ],
-    fire(_a, api, s) {
-      const { x, y } = api.player;
-      const r = s.radius!;
-      const life = s.duration!;
-      let pulse = 0;
-      api.sfx('oasis');
-      api.during(life, (dt) => {
-        const p = api.player;
-        pulse -= dt;
-        if (pulse <= 0) {
-          pulse = 0.5;
-          if (Math.hypot(p.x - x, p.y - y) < r + 4) api.heal(s.power! * 0.5);
-        }
-        for (const e of api.inRadius(x, y, r)) {
-          if (e.boss) continue;
-          const d = Math.hypot(e.x - x, e.y - y) || 1;
-          e.kx += ((e.x - x) / d) * 900 * dt;
-          e.ky += ((e.y - y) / d) * 900 * dt;
-        }
-      });
-      api.effect({
-        life,
+    trigger(_inst, api, lvl) {
+      const ox = api.player.x;
+      const oy = api.player.y;
+      const r = (lvl.radius ?? 44) * (1 + api.stats.area * 0.3);
+      const dur = lvl.duration ?? 4;
+      const healTick = lvl.power;
+      api.sfx('heal');
+      api.spawn({
+        x: ox,
+        y: oy,
+        radius: r,
+        damage: 0,
+        life: dur,
         ground: true,
-        draw: (g, t) => {
-          const time = t * life;
-          const rr = r * Math.min(1, t * 8, (1 - t) * 8);
-          g.globalAlpha = 0.34;
-          g.fillStyle = '#1f7a8a';
-          g.beginPath();
-          g.arc(Math.round(x), Math.round(y), rr, 0, TAU);
-          g.fill();
-          g.globalAlpha = 0.5;
-          drawGlow(g, x, y, '#4affb0', rr, 0.7);
-          g.globalAlpha = 0.9;
-          pixelRing(g, x, y, rr, '#9affc8', 2, 4, time);
-          for (let i = 0; i < 9; i++) {
-            const a = (i / 9) * TAU;
-            const px = Math.round(x + Math.cos(a) * rr * 0.86);
-            const py = Math.round(y + Math.sin(a) * rr * 0.86);
-            const h = 4 + ((i * 5) % 4) + Math.round(Math.sin(time * 3 + i));
-            g.fillStyle = i % 2 ? '#5ac06a' : '#a8f08a';
-            g.fillRect(px, py - h, 1, h);
-            g.fillRect(px - 2, py - h + 1, 2, 1);
-            g.fillRect(px + 1, py - h + 2, 2, 1);
+        glow: '#38e898',
+        data: { tick: 0 },
+        update(pr, a, dt) {
+          pr.data.tick -= dt;
+          if (pr.data.tick <= 0) {
+            pr.data.tick = 0.5;
+            if (Math.hypot(a.player.x - ox, a.player.y - oy) <= r + 4) {
+              a.heal(healTick);
+              a.particles(a.player.x, a.player.y, '#5aff9a', 4, 35);
+            }
           }
+          // Gently repel non-boss enemies away from the oasis edge
+          for (const e of a.inRadius(ox, oy, r)) {
+            if (e.boss) continue;
+            const dx = e.x - ox;
+            const dy = e.y - oy;
+            const d = Math.hypot(dx, dy) || 1;
+            e.kx += (dx / d) * 320 * dt;
+            e.ky += (dy / d) * 320 * dt;
+          }
+        },
+        draw(pr, g, a) {
+          const fade = Math.min(1, pr.life * 2, pr.age * 4);
+          g.globalAlpha = fade * 0.24;
+          g.fillStyle = '#28d8a0';
+          g.beginPath();
+          g.arc(Math.round(ox), Math.round(oy), r, 0, TAU);
+          g.fill();
+          g.globalAlpha = fade * 0.85;
+          pixelRing(g, ox, oy, r, '#5affb8', 2, 4, a.time * 1.4);
+          pixelRing(g, ox, oy, r * (0.4 + 0.5 * ((a.time * 0.8) % 1)), '#bffcff', 1, 2);
+          g.globalAlpha = 1;
         },
       });
     },
@@ -243,32 +304,49 @@ export const RUN_ABILITIES: RunAbilityDef[] = [
     id: 'magnet_storm',
     name: 'Magnet Storm',
     nameAr: 'عاصفة المغناطيس',
-    description: 'A sparkling swirl pulls in every gem on screen.',
-    icon: RA_MAGNET,
-    color: '#b08aff',
+    description: 'Periodically unleashes a sparkling magnetic vortex pulling every XP gem & dinar straight to you.',
+    color: '#d07cff',
+    icon: vSprite(16, 16, (g) => {
+      // Horseshoe magnet surrounded by violet-cyan storm sparks
+      g.lineCap = 'butt';
+      g.strokeStyle = INK;
+      g.lineWidth = 4.6;
+      g.beginPath();
+      g.arc(8, 7.6, 4.4, 0, Math.PI);
+      g.moveTo(3.6, 7.6);
+      g.lineTo(3.6, 3.0);
+      g.moveTo(12.4, 7.6);
+      g.lineTo(12.4, 3.0);
+      g.stroke();
+      g.strokeStyle = '#e83858';
+      g.lineWidth = 2.6;
+      g.stroke();
+      // Silver tips
+      celRoundRect(g, 2.2, 2.0, 2.8, 2.4, 0.5, '#e8f4ff', '#8a9ab8', '#ffffff', 0.75, INK);
+      celRoundRect(g, 11.0, 2.0, 2.8, 2.4, 0.5, '#e8f4ff', '#8a9ab8', '#ffffff', 0.75, INK);
+      starPath(g, 8, 6.2, 2.6, 0.9, 4, 0);
+      g.fillStyle = '#d07cff';
+      g.fill();
+    }),
     levels: [
-      { text: 'Every 35s', cooldown: 35 },
-      { text: 'Every 30s', cooldown: 30 },
-      { text: 'Every 26s', cooldown: 26 },
-      { text: 'Every 22s', cooldown: 22 },
-      { text: 'Every 17s', cooldown: 17 },
+      { cooldown: 35, power: 1, text: 'Pulls all XP gems every 35s.' },
+      { cooldown: 29, power: 1, text: 'Pulls all XP gems every 29s.' },
+      { cooldown: 24, power: 1, text: 'Pulls all XP gems every 24s.' },
+      { cooldown: 20, power: 1, text: 'Pulls all XP gems every 20s.' },
+      { cooldown: 16, power: 1, text: 'Pulls all XP gems every 16s.' },
     ],
-    fire(_a, api) {
-      const reach = Math.hypot(api.view.w, api.view.h) / 2;
+    trigger(_inst, api) {
+      const p = api.player;
       api.sfx('magnet');
-      api.pullGems(api.player.x, api.player.y, reach + 30);
+      api.vacuum();
+      api.particles(p.x, p.y, '#d07cff', 20, 95);
       api.effect({
-        life: 0.9,
-        draw: (g, t) => {
-          const p = api.player;
-          for (let i = 0; i < 44; i++) {
-            const a = i * 2.4 + t * 7;
-            const d = (1 - t) * reach * (0.25 + ((i * 37) % 75) / 100);
-            g.globalAlpha = Math.min(1, t * 5) * (1 - t * 0.4);
-            g.fillStyle = i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#2fe0f0' : '#b08aff';
-            const s = i % 4 === 0 ? 3 : 2;
-            g.fillRect(Math.round(p.x + Math.cos(a) * d), Math.round(p.y + Math.sin(a) * d * 0.8), s, s);
-          }
+        life: 0.55,
+        draw(g, t) {
+          g.globalAlpha = 1 - t;
+          const r = 110 * (1 - t) + 8;
+          pixelRing(g, api.player.x, api.player.y, r, '#d07cff', 2, 3, -t * 8);
+          pixelRing(g, api.player.x, api.player.y, r * 0.65, '#ffd34d', 1, 2, t * 10);
         },
       });
     },

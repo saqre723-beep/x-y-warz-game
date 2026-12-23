@@ -5,103 +5,112 @@ cards, HUD, Collection, hero/stage screens and Test Lab pick it up automatically
 
 ```
 src/game/content/
-  characters.ts   heroes (robe + shemagh)  shemagh.ts    shemagh drape styles and colors
-  abilities.ts    hero specials, Dash,     runAbilities.ts tactical skills (level-up cards)
-                  Overdrive settings
-  weapons.ts      base weapons             evolutions.ts recipes + evolved weapons
-  passives.ts     passive items            behaviors.ts  reusable weapon attack patterns
-  enemies.ts      enemies and bosses       enemyAI.ts    movement + attack patterns, beams
-  stages.ts       stages, waves, events    tiles.ts      floors, decorations, rock walls, sky
-  music.ts        Hijaz chiptune loops     art.ts        weapon icons + projectile sprites
-  pickups.ts      ground items             props.ts      breakables + drop tables
-  powerups.ts     permanent gold shop      index.ts      registry (warns about broken ids)
+  characters.ts   heroes (robe + shemagh)  shemagh.ts     shemagh drape styles and colors
+  abilities.ts    active hero specials     runAbilities.ts tactical skills (Lv 1–5)
+  weapons.ts      base weapons             evolutions.ts  recipes + evolved weapons
+  passives.ts     passive items            behaviors.ts   reusable weapon attack patterns
+  enemies.ts      enemies and bosses       enemyAI.ts     movement + attack patterns, beams
+  stages.ts       stages, waves, events    tiles.ts       floors, decorations, rock walls, sky
+  music.ts        Hijaz chiptune loops     art.ts         weapon icons + projectile sprites
+  pickups.ts      ground items             props.ts       breakables + drop tables
+  powerups.ts     permanent gold shop      index.ts       registry (warns about broken ids)
 ```
 
 **Test it instantly:** Settings → turn on **Test Lab**. During a run tap the flask button to give any
-weapon, passive or tactical skill, reset cooldowns, fill Petra Overdrive, swap to any hero (**PLAY AS**),
-spawn chests or bosses, add levels, skip time, or become invincible.
-A typo in an id prints a `[content]` warning in the browser console.
+weapon, passive, or tactical skill, reset cooldowns, fill Petra Overdrive, spawn chests or bosses,
+add levels, skip time, or become invincible. A typo in an id prints a `[content]` warning in the console.
 
-## Pixel art (used everywhere)
+## Cartoon Vector Art (`src/game/art/cartoon.ts`)
 
-Sprites are rows of characters. `.` is transparent; every other character is looked up in `palette`.
-A 1px dark outline is added automatically (`outline: null` disables it, or pass a color).
+All sprites use crisp **2D cel-shaded vector paths** with bold dark ink outlines (`INK = '#16101c'`) and
+2–3 tone shading, automatically pre-rendered onto HD offscreen caches via `vSprite(w, h, draw, frames)`
+for zero per-frame vector cost during 400+ enemy waves:
 
 ```ts
-{ palette: { g: '#63d66a', k: '#10240f' },
-  mirror: true,                     // rows are the LEFT half; right half is mirrored
-  frames: [ ['..gg', '.ggg', 'gkgg', 'gggg'],
-            ['....', '..gg', '.kgg', 'gggg'] ] }  // 2+ frames animate
+import { INK, cartoonEye, celEllipse, vSprite } from '../art/cartoon';
+
+const SLIME_SPRITE = vSprite(15, 13, (g, frame) => {
+  const squish = frame === 0 ? 0 : 1.0;
+  celEllipse(g, 7.5, 8.0 + squish * 0.5, 5.8 + squish, 4.4 - squish * 0.6, '#5ce070', '#1d8a38', '#c8ffd4', 1.15, INK);
+  cartoonEye(g, 5.8, 7.4, 0.9);
+  cartoonEye(g, 9.4, 7.4, 0.9);
+}, 2);  // 2 animation frames
 ```
 
-Characters and enemies should face **right** (they are flipped automatically). Petra floors are dark
-terracotta: use bright or outlined sprites, and give enemy shots hot colors (orange / rose) so they are
-never mistaken for cyan gems.
+Reusable helpers in `src/game/art/cartoon.ts`:
+- `vSprite(w, h, draw, frames = 1, res = 4)` — pre-renders a vector sprite into HD offscreen canvases
+- `celRoundRect(g, x, y, w, h, r, base, shadow?, hi?, lw?)` — rounded box with cel shadow & top sheen
+- `celEllipse(g, cx, cy, rx, ry, base, shadow?, hi?, lw?)` — oval with curved shadow & specular highlight
+- `inkFill(g, fill, lw?, ink?)` — fills and dark-strokes your custom `g.beginPath()` Bézier shape
+- `drawFacetedGem`, `flameTongue`, `starPath`, `cartoonEye`
+
+Avoid `ctx.shadowBlur` inside hot draw loops—use `drawGlow()` (`art/draw.ts`) or translucent layered
+strokes instead. Characters and enemies should face **right** (flipped automatically). Petra floors are
+deep twilight terracotta: use bright rim highlights and bold `#16101c` outlines, and give enemy shots hot
+colors (orange / rose) so they never blend into cyan XP gems.
 
 ---
 
 ## 1. A new hero (`characters.ts`)
 
-Heroes appear on the select screen in array order. To rename one (for example the `abd` and `alawe`
-placeholders), change `name` and `nameAr`; keep the `id` so saves still match.
+A hero is a cel-shaded **body** built with `cartoonBody()` plus a **shemagh**, **body proportions**,
+optional **overlays** (glasses, swaying long hair, mustache/beard), a **starting weapon**, and an
+**active Special Ability**. `drawHero()` and `drawShemagh()` in `src/game/sprites.ts` render smooth
+Bézier cloth folds filled with a cached Jordanian checkered `CanvasPattern`, a glossy double-ring black
+Agal, and velocity-swaying fringed tassels (`هدب`).
 
-A hero is a **robe** you draw, a **shemagh** you configure and a **special** you point at. The head, face, agal and the swaying,
-tasseled cloth are drawn for you by `drawShemagh()` in `src/game/sprites.ts`.
+> Tip: To rename any hero (e.g., `Abd` / `Alawe`), simply edit their `name` and `nameAr` fields in
+> `src/game/content/characters.ts`.
 
 ```ts
 {
-  id: 'nour', name: 'Nour', nameAr: 'نور', title: 'Star Guide', description: 'Fortune favours her. +20% luck.',
+  id: 'nour', name: 'Nour', nameAr: 'نور', title: 'Star Guide',
+  passiveName: 'Desert Fortune',
+  description: 'Fortune favours her. +20% luck, +5% speed.',
   weapon: 'moon_shuriken',
-  special: 'sand_burst',                       // id from abilities.ts
-  bonuses: { luck: 0.2, moveSpeed: 0.05 },
-  perk: { name: 'Lucky Star', description: '+20% luck, +5% speed.' },  // text on the hero card
-  unlock: { gold: 500, stat: 'kills', value: 2000, text: '500 dinars, or defeat 2000 foes' }, // omit = free
+  ability: 'salma_starburst',                  // id from src/game/content/abilities.ts
+  bodyWidthScale: 0.96,                        // horizontal build (e.g. 0.72 tiny, 1.4 colossus)
+  bodyHeightScale: 1.08,                       // vertical build (e.g. 0.76 tiny, 1.32 tall)
+  hitboxScale: 0.95,                           // collision radius multiplier
+  glasses: { frame: '#100e18', lens: '#24405c', glint: '#9ffcff' }, // optional glasses + lens glint
+  longHair: { color: '#141018', highlight: '#453b60', length: 15, strands: 4 }, // optional swaying hair
+  mustache: false,                             // true or '#hex'
+  beard: false,                                // true or '#hex'
+  bonuses: { luck: 0.2, moveSpeed: 0.05 },     // optional dynamicMods: (player) => StatMods
+  unlock: { gold: 500, stat: 'kills', value: 2000, text: '500 dinars, or defeat 2000 foes' }, // omit = unlocked
   shemagh: { style: 'hood', trim: '#7fe9ff', skin: '#d9a07a' },
-  body: robe(                                  // 16 wide: 8 shared rows + 2 rows of feet per frame
-    { c: '#1f5a5a', h: '#3f9a90', d: '#123a40', g: '#ffce54', o: '#1b1420' },
-    ['...hccccccccd...', '...hccccccccd...', '..hccccggccccd..', '..hcccggggcccd..',
-     '..hccccggccccd..', '..hccccccccccd..', '.hccccccccccccd.', '.hccccccccccccd.'],
-    ['.gggggggggggggg.', '....oo....oo....'],
-    ['.gggggggggggggg.', '.....oo..oo.....'],
-  ),
+  body: cartoonBody({
+    base: '#1f5a5a', hi: '#46a89e', shadow: '#123a40',
+    trim: '#ffce54', belt: '#c91f2a', buckle: '#ffd34d', skin: '#d9a07a',
+  }),
 },
 ```
 
 Milestone `stat` options: `kills, bestTime (s), bestLevel, bossKills, victories, chests, gold, runs, evolutions`.
 
-### Body proportions, hair, glasses and beard
+### Body proportion & appearance flags
 
-All optional. Add any of these to a hero:
-
-| Field | What it does | Example |
+| Field | What it does | Default |
 | --- | --- | --- |
-| `bodyWidthScale`, `bodyHeightScale` | size of the whole hero (standard is 16 × 21 px) | giant `1.4 / 1.32`, tiny `0.72 / 0.76` |
-| `headWidthScale`, `headHeightScale` | shemagh size; defaults to the body scale | big head on a small body `0.92` |
-| `hitboxScale` | collision radius | `0.7` = harder to hit |
-| `glasses` | `true` or `{ frame, lens }` colors, with an automatic glint | `{ frame: '#5a3a1a' }` |
-| `longHair` | `true` or `{ color, shine, length }`; strands sway on a spring | `{ length: 20 }` |
-| `mustache`, `beard` | `true` or a color | `'#8a8a92'` for grey |
-
-Scaled heroes are drawn on their own pixel grid, so the checks stay crisp. For the cleanest robe, draw
-`body` at its final size: `round(16 × bodyWidthScale)` wide and
-`round(21 × bodyHeightScale) - round(11 × headHeightScale)` rows (feet included). Any other size is fitted.
-
-A perk that reacts to health uses `dynamic`; the numbers are added to `bonuses`:
-
-```ts
-perk: { name: 'Last Stand', description: 'Up to +50% damage as HP drops.', dynamic: (hp) => ({ might: 0.5 * (1 - hp) }) },
-```
+| `bodyWidthScale` | scales torso/shoulders width (`0.72` slim → `1.4` colossus) | `1` |
+| `bodyHeightScale` | scales height; tall-slim builds (`bh > bw + 0.15`) stretch legs/coat | `1` |
+| `hitboxScale` | scales player collision radius (`0.7` tiny scout → `1.25` colossus) | `1` |
+| `glasses` | `true` or `{ frame, lens, glint }` rectangular pixel glasses with animated gleam | off |
+| `longHair` | `true` or `{ color, highlight, length, strands }` swaying hair strands under shemagh | off |
+| `mustache`, `beard` | `true` or `'#hex'` facial hair overlays drawn on the face stencil | off |
+| `dynamicMods` | `(player) => StatMods` evaluated live every frame (e.g. Hanbala's Berserker Grit) | none |
 
 ### Shemagh options
 
 | Field | What it does | Default |
 | --- | --- | --- |
-| `style` | drape: `classic`, `scout`, `hood`, `litham`, `wrapped`, `goggles` | required |
+| `style` | drape: `classic`, `hood`, `litham`, `wrapped`, `goggles`, `knotted`, `imperial` | required |
 | `red`, `white` | the two weave colors | `#c91f2a` + `#e03131`, `#f4f1ea` |
 | `agal` | the black double ring | `#151518` |
 | `trim` | embroidery on styles that have it | gold |
 | `goggles` | `{ frame, lens }` colors for the `goggles` style | brass / cyan |
 | `tailLength` | multiplies the length of the trailing cloth | `1` |
+| `headScale` | overrides the automatic head scale ratio | auto |
 | `skin`, `beard` | face colors | |
 
 A black-and-white keffiyeh, for example: `shemagh: { style: 'classic', red: '#1c1c22' }`.
@@ -208,7 +217,7 @@ Projectiles also support `ax/ay` (gravity), `box`, `hitDelay`, `slow`, `freeze`,
 ```
 
 Stat keys: `might, area, projSpeed, duration, amount, cooldown, moveSpeed, maxHp, armor, regen, magnet,
-luck, growth, greed, revival, reroll, skip, banish, crit, burn, attackSpeed, evasion, knockResist, slowResist`. Percent stats are fractions
+luck, growth, greed, revival, reroll, skip, banish, crit, burn`. Percent stats are fractions
 (`0.1` = +10%). `cooldown` is a reduction.
 
 ## 4. An evolution (`evolutions.ts`)
@@ -259,7 +268,6 @@ Copy an existing stage object and change:
 - `ground`: a painter `(ctx, size, rng) => void` for a **seamless** `size × size` texture (`tiles.ts`; reuse
   `slabs()` with your own colors)
 - `overlay` (optional): scenery along the screen edges, e.g. `rockWalls([...layers], lanterns)` or `bloodMoonSky()`
-- `terrain` (optional): `(x, y) => speed multiplier`, e.g. `0.7` in water (`siqWater`)
 - `decorations` / `decorDensity`: non-colliding props, optionally with `spin` or `bob`
 - `props`: `[propId, weight]` breakables
 - `ambient`: `{ kind: 'ash' | 'spark' | 'mote', colors, count }`
@@ -275,77 +283,64 @@ Copy an existing stage object and change:
   - `{ at: 330, type: 'wall', enemy, count }`: walls closing in
   - `{ at: 8, type: 'message', text }`
 
-## 7. Active abilities
+## 7. Active Hero Special Abilities (`abilities.ts`)
 
-### A hero special (`abilities.ts`)
-
-Add to `ABILITIES`, then set `special: 'sand_burst'` on a hero. The button, cooldown ring, auto-cast and hero
-card come for free.
+Every hero triggers their `ability` via **Q / Space**, the bottom-right circular Special button, or **Auto-Cast**.
+Add an entry to `ABILITIES` in `src/game/content/abilities.ts` and point any character's `ability` field to its `id`:
 
 ```ts
 {
-  id: 'sand_burst',
-  name: 'Sand Burst',
-  nameAr: 'انفجار الرمل',
-  description: 'Blasts foes away, stuns them for 1s and grants a short speed boost.',
-  icon: AB_SLAM,                               // any sprite, about 11 × 10 px
-  color: '#e8c698',
-  cooldown: 10,
-  auto: { range: 90, min: 6 },                 // auto-cast when 6 foes (or a boss) are within 90 px
+  id: 'solar_flare',
+  name: 'Solar Flare',
+  nameAr: 'وهج الشمس',
+  description: 'Blinds nearby foes and boosts attack speed for 3s.',
+  color: '#ffd34d',
+  cooldown: 11,
+  icon: { palette: { y: '#ffd34d', w: '#ffffff' }, frames: [['..y..', '.ywy.', 'ywwwy', '.ywy.', '..y..']] },
+  shouldAutoCast: (api) => api.inRadius(api.player.x, api.player.y, 120).length > 0,
   activate(api) {
-    const { x, y } = api.player;
-    const r = 90 * (1 + api.stats.area);
-    api.sfx('slam');
-    api.shake(6);
-    shockwave(api, x, y, r, '#fff0c8', '#c8905a');
-    for (const e of api.inRadius(x, y, r)) {
-      api.damage(e, abilityPower(api, 25), { knockback: 300 });  // scales with level and damage
-      api.stun(e, 1);
-    }
-    api.addBuff('sand_rush', 3, { moveSpeed: 0.3 }, '#e8c698');
+    api.sfx('nova');
+    api.addBuff('solar', 3, { attackSpeed: 0.4 }, '#ffd34d');
+    for (const e of api.inRadius(api.player.x, api.player.y, 100)) api.damage(e, 45 * (1 + api.stats.might), { knockback: 180 });
   },
 },
 ```
 
-Useful GameAPI calls: `addBuff(id, seconds, stats, auraColor?)`, `during(seconds, (dt, k) => …)`,
-`after(delay, fn)`, `dash`, `hop`, `spinHero`, `afterimage`, `gleam`, `guard` (invulnerable), `stun`, `slow`,
-`mark` (weak point), `breakGuard`, `clearShotsNear`, `slowShots`, `pullGems`, `taunt`, and `wards`
-(absorbed hits). `DASH` and `OVERDRIVE` at the top of the file hold the shared Dash and Petra Overdrive numbers.
+Helpful `GameAPI` methods for abilities: `addBuff`, `callout`, `clearEnemyShotsIn`, `slowEnemyShots`,
+`setInvuln`, `dashMove`, `leap`, `spinHero`, `glintGlasses`, `spawnDecoy`, `addShield`, `vacuumRadius`,
+`reduceWeaponTimers`.
 
-### A tactical skill (`runAbilities.ts`)
+## 8. Tactical Run Abilities (`runAbilities.ts`)
 
-Add to `RUN_ABILITIES`. It joins the level-up cards, HUD, Collection and Test Lab. `levels` holds the
-**absolute** values of each level.
+Tactical skills appear during level-ups (Lv 1–5) and fill the 2 Tactical Skill slots beside Passives.
+Add an entry to `RUN_ABILITIES` in `src/game/content/runAbilities.ts`:
 
 ```ts
 {
-  id: 'thorn_ring',
-  name: 'Thorn Ring',
-  nameAr: 'طوق الشوك',
-  description: 'Spikes erupt around you.',
-  icon: RA_OASIS,
-  color: '#a8f08a',
+  id: 'sand_spikes',
+  name: 'Sand Spikes',
+  nameAr: 'أشواك الرمل',
+  description: 'Periodically erupts sandstone spikes under nearby foes.',
+  color: '#ff9a5a',
+  icon: { palette: { s: '#ff9a5a', w: '#ffe8c0' }, frames: [['..w..', '.sws.', '.sss.', 'sssss']] },
   levels: [
-    { text: 'Every 9s', cooldown: 9, power: 20, radius: 50 },
-    { text: 'Stronger', cooldown: 9, power: 32, radius: 55 },
-    { text: 'Every 7s', cooldown: 7, power: 40, radius: 60 },
-    { text: 'Stronger', cooldown: 7, power: 55, radius: 66 },
-    { text: 'Every 5s', cooldown: 5, power: 70, radius: 74 },
+    { cooldown: 10, power: 40, radius: 45, text: 'Erupts spikes every 10s.' },
+    { cooldown: 8.5, power: 55, radius: 55, text: 'Stronger spikes every 8.5s.' },
+    { cooldown: 7, power: 75, radius: 65, text: 'Wide spikes every 7s.' },
+    { cooldown: 5.5, power: 95, radius: 75, text: 'Rapid spikes every 5.5s.' },
+    { cooldown: 4.5, power: 120, radius: 85, text: 'Relentless spikes every 4.5s.' },
   ],
-  fire(a, api, s) {
-    const { x, y } = api.player;
-    const foes = api.inRadius(x, y, s.radius!);
-    if (!foes.length) return false;            // nothing near: try again in half a second
-    shockwave(api, x, y, s.radius!, '#d8ffc0', '#4a8a4a');
-    for (const e of foes) api.damage(e, abilityPower(api, s.power!), { weapon: a, knockback: 80 });
+  trigger(_inst, api, lvl) {
+    const target = api.nearest(api.player.x, api.player.y, 1, 140)[0];
+    if (!target) return;
+    api.sfx('slam');
+    api.particles(target.x, target.y, '#ff9a5a', 14, 80);
+    for (const e of api.inRadius(target.x, target.y, lvl.radius ?? 50)) api.damage(e, lvl.power * (1 + api.stats.might));
   },
 },
 ```
 
-`weapon: a` credits the damage in the pause menu. Use `update(a, api, s, dt)` for something that runs
-constantly. The number of slots is `MAX_RUN_ABILITIES` in `src/game/constants.ts`.
-
-## 8. Pickups, props and PowerUps
+## 9. Pickups, props and PowerUps
 
 - **Pickup** (`pickups.ts`): `{ id, name, sprite, magnetic?, glow?, sound?, collect: (api, value) => … }`.
   `CORE_PICKUPS` names the ones the engine drops itself (gem, gold, food, chest).

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PASSIVE_MAP, WEAPON_MAP } from '../../game/content';
+import { PASSIVE_MAP, RUN_ABILITY_MAP, WEAPON_MAP } from '../../game/content';
 import type { Game } from '../../game/engine/Game';
 import type { HudState } from '../../game/types';
 import { PixelSprite, PxButton, Toggle, useSave } from '../common';
@@ -69,12 +69,12 @@ export default function PauseModal({ game, hud, labOpen, setLabOpen, onResume, o
                     <span className="w-14" />
                   </div>
                 ))}
-                {game.abilities.owned.map((a) => (
-                  <div key={a.def.id} className="flex items-center gap-2 py-[1px] text-[10px]">
-                    <PixelSprite def={a.def.icon} scale={1.5} />
-                    <span className="flex-1 truncate text-[#7af0a0]">{a.def.name}</span>
-                    <span className="text-[#ffd34d]">L{a.level}</span>
-                    <span className="w-14 text-right text-[#d0a48c]">{a.damageDealt > 0 ? Math.round(a.damageDealt) : ''}</span>
+                {game.runAbilities.map((r) => (
+                  <div key={r.def.id} className="flex items-center gap-2 py-[1px] text-[10px]">
+                    <PixelSprite def={r.def.icon} scale={1.5} />
+                    <span className="flex-1 truncate text-[#7dfcff]">{RUN_ABILITY_MAP.get(r.def.id)!.name}</span>
+                    <span className="text-[#4af0a0]">L{r.level}</span>
+                    <span className="w-14" />
                   </div>
                 ))}
               </div>
@@ -87,13 +87,13 @@ export default function PauseModal({ game, hud, labOpen, setLabOpen, onResume, o
                     </div>
                   ))}
                 </div>
-                <div className="mt-1 border-t border-[#5a2c30] pt-1 [&_button]:py-0.5 [&_button]:text-[10px]">
+                <div className="mt-1 border-t border-[#5a2c30] pt-1 [&_button]:py-0.5 [&_button]:text-[11px]">
                   <Toggle label="Music" value={settings.music} onChange={(v) => setSetting('music', v)} />
                   <Toggle label="Sound effects" value={settings.sfx} onChange={(v) => setSetting('sfx', v)} />
                   <Toggle label="Damage numbers" value={settings.damageNumbers} onChange={(v) => setSetting('damageNumbers', v)} />
                   <Toggle label="Flashing FX" value={settings.flashFx} onChange={(v) => setSetting('flashFx', v)} />
                   <Toggle label="Screen shake" value={settings.screenShake} onChange={(v) => setSetting('screenShake', v)} />
-                  <Toggle label="Auto-cast abilities" value={settings.autoCast} onChange={(v) => setSetting('autoCast', v)} />
+                  <Toggle label="Auto-Cast skills" value={settings.autoCast} onChange={(v) => setSetting('autoCast', v)} />
                 </div>
               </div>
             </div>

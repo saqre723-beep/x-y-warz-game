@@ -32,22 +32,19 @@ export function grantPassive(game: Game, id: string) {
   game.recompute();
 }
 
-/** `force` (Test Lab) replaces the oldest skill when both slots are taken. */
-export function grantRunAbility(game: Game, id: string, force = false) {
+export function grantRunAbility(game: Game, id: string) {
   const def = RUN_ABILITY_MAP.get(id);
   if (!def) return;
-  const owned = game.abilities.owned;
-  const current = owned.find((a) => a.def.id === id);
-  if (current) {
-    current.level = Math.min(def.levels.length, current.level + 1);
-    return;
+  const owned = game.runAbilities.find((r) => r.def.id === id);
+  if (owned) {
+    owned.level = Math.min(def.levels.length, owned.level + 1);
+    const cd = def.levels[owned.level - 1].cooldown;
+    if (owned.timer > cd) owned.timer = cd;
+  } else {
+    game.runAbilities.push({ def, level: 1, timer: 1.5, state: {} });
+    markSeen('runAbilities', id);
   }
-  if (owned.length >= MAX_RUN_ABILITIES) {
-    if (!force) return;
-    owned.shift();
-  }
-  owned.push({ def, level: 1, timer: 2, state: {}, damageDealt: 0 });
-  markSeen('abilities', id);
+  game.recompute();
 }
 
 export function findEvolutions(game: Game): EvolutionDef[] {
@@ -106,12 +103,14 @@ function candidates(game: Game): Candidate[] {
       add({ kind: 'passive', id: def.id, level: 1, isNew: true }, (def.rarity ?? 1) * (partner ? 1.3 : 0.85));
     }
   }
-  for (const a of game.abilities.owned) {
-    if (a.level < a.def.levels.length) add({ kind: 'ability', id: a.def.id, level: a.level + 1, isNew: false }, 1.15 * (a.def.rarity ?? 1));
+  for (const r of game.runAbilities) {
+    if (r.level >= r.def.levels.length) continue;
+    add({ kind: 'runAbility', id: r.def.id, level: r.level + 1, isNew: false }, 1.15 * (r.def.rarity ?? 1));
   }
-  if (game.abilities.owned.length < MAX_RUN_ABILITIES) {
+  if (game.runAbilities.length < MAX_RUN_ABILITIES) {
     for (const def of RUN_ABILITIES) {
-      if (!game.abilities.owned.some((a) => a.def.id === def.id)) add({ kind: 'ability', id: def.id, level: 1, isNew: true }, 0.5 * (def.rarity ?? 1));
+      if (game.runAbilities.some((r) => r.def.id === def.id)) continue;
+      add({ kind: 'runAbility', id: def.id, level: 1, isNew: true }, (def.rarity ?? 1) * 0.72);
     }
   }
   return list;
@@ -133,7 +132,7 @@ export function rollChoices(game: Game, exclude: string[] = [], count?: number):
 export function applyChoice(game: Game, choice: Choice) {
   if (choice.kind === 'weapon') grantWeapon(game, choice.id);
   else if (choice.kind === 'passive') grantPassive(game, choice.id);
-  else if (choice.kind === 'ability') grantRunAbility(game, choice.id);
+  else if (choice.kind === 'runAbility') grantRunAbility(game, choice.id);
   else if (choice.kind === 'gold') game.addGold(choice.amount);
   else game.heal(choice.amount);
 }
@@ -149,11 +148,13 @@ export function openTreasure(game: Game): { rewards: ChestReward[]; gold: number
     rewards.push({ kind: 'evolution', id: evo.weapon.id });
   }
   while (rewards.length < count) {
-    const owned = candidates(game).filter((c) => 'isNew' in c.choice && !c.choice.isNew);
+    const owned = candidates(game).filter(
+      (c) => (c.choice.kind === 'weapon' || c.choice.kind === 'passive' || c.choice.kind === 'runAbility') && !c.choice.isNew,
+    );
     const pickOne = weightedPick(owned, (c) => c.weight);
     if (!pickOne) break;
     applyChoice(game, pickOne.choice);
-    const c = pickOne.choice as Extract<Choice, { id: string }>;
+    const c = pickOne.choice as Extract<Choice, { kind: 'weapon' | 'passive' | 'runAbility' }>;
     rewards.push({ kind: c.kind, id: c.id, level: c.level });
   }
   while (rewards.length < count) rewards.push({ kind: 'gold', amount: 40 });

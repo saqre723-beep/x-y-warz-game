@@ -1,40 +1,58 @@
 import { useEffect, useRef } from 'react';
 import { ctx2d } from '../game/art/sprites';
-import { drawHero, heroMetrics } from '../game/sprites';
+import { drawHero } from '../game/sprites';
 import type { CharacterDef } from '../game/types';
 import { cn } from '../utils/cn';
 
-const PAD_T = 3;
-const PAD_B = 3;
-/** Shared frame for `uniform` portraits: heroes keep their true relative size on one ground line. */
-const BOX = { w: 46, h: 31, x: 27 };
+const LOGICAL_W = 48;
+const LOGICAL_H = 34;
+// All heroes share the same foot baseline so proportion differences show immediately!
+const ANCHOR_X = 29;
+const ANCHOR_Y = 22;
 
-/** Live hero with swaying shemagh and hair; `dim` renders the locked silhouette. */
-export default function HeroSprite({ hero, scale = 3, animate = false, dim = false, uniform = false, className }: {
-  hero: CharacterDef; scale?: number; animate?: boolean; dim?: boolean; uniform?: boolean; className?: string;
+/** Live HD cartoon hero portrait with swaying shemagh, custom body scale, glasses & hair. */
+export default function HeroSprite({ hero, scale = 2.5, animate = false, dim = false, className }: {
+  hero: CharacterDef; scale?: number; animate?: boolean; dim?: boolean; className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const m = heroMetrics(hero);
-  const w = uniform ? BOX.w : m.w + 20;
-  const h = uniform ? BOX.h : m.h + PAD_T + PAD_B;
-  const x = uniform ? BOX.x : 16 + Math.floor(m.w / 2);
-  const y = h - (uniform ? 2 : PAD_B) - m.h + Math.round(m.h / 2);
+  const cssW = Math.round(LOGICAL_W * scale);
+  const cssH = Math.round(LOGICAL_H * scale);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const bw = Math.max(1, Math.round(cssW * dpr));
+  const bh = Math.max(1, Math.round(cssH * dpr));
 
   useEffect(() => {
-    const g = ctx2d(ref.current!);
+    const canvas = ref.current;
+    if (!canvas) return;
+    const g = ctx2d(canvas);
+    const k = bw / LOGICAL_W;
     const draw = (t: number) => {
-      g.clearRect(0, 0, w, h);
-      const wind = animate ? -0.62 + Math.sin(t * 0.9) * 0.22 : -0.2;
-      const hair = animate ? wind + Math.sin(t * 1.7) * 0.18 : wind;
-      drawHero(g, hero, x, y, {
-        facing: 1, frame: animate ? Math.floor(t * 5) % 2 : 0, time: t, windX: wind, windY: 0, hairX: hair, hairY: 0,
-      }, dim ? { tint: '#46242c', outline: '#24101c' } : {});
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, bw, bh);
+      g.setTransform(k, 0, 0, k, 0, 0);
+      const wind = animate ? -0.62 + Math.sin(t * 0.9) * 0.22 : -0.22;
+      drawHero(
+        g,
+        hero,
+        ANCHOR_X,
+        ANCHOR_Y,
+        { facing: 1, frame: animate ? Math.floor(t * 5) % 2 : 0, time: t, windX: wind, windY: 0 },
+        dim ? { tint: '#46242c' } : {},
+      );
     };
     draw(1);
     if (!animate) return;
-    const timer = window.setInterval(() => draw(performance.now() / 1000), 50);
+    const timer = window.setInterval(() => draw(performance.now() / 1000), 45);
     return () => window.clearInterval(timer);
-  }, [hero, animate, dim, w, h, x, y]);
+  }, [hero, animate, dim, bw, bh]);
 
-  return <canvas ref={ref} width={w} height={h} style={{ width: w * scale, height: h * scale }} className={cn('pixelated block shrink-0', className)} />;
+  return (
+    <canvas
+      ref={ref}
+      width={bw}
+      height={bh}
+      style={{ width: cssW, height: cssH }}
+      className={cn('block shrink-0', className)}
+    />
+  );
 }

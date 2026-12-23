@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CORE_PICKUPS, EVOLUTIONS, PASSIVE_MAP, PICKUP_MAP, RUN_ABILITY_MAP, WEAPON_MAP, evolutionFor } from '../../game/content';
 import type { Game } from '../../game/engine/Game';
 import type { Choice, HudState, Modal, SpriteDef } from '../../game/types';
@@ -8,6 +8,7 @@ import { PixelSprite, PxButton } from '../common';
 interface CardInfo {
   icon: SpriteDef;
   name: string;
+  nameAr?: string;
   tag: string;
   tagColor: string;
   text: string;
@@ -42,14 +43,16 @@ function describe(choice: Choice, hud: HudState): CardInfo {
       hint: weapon ? { icon: weapon.icon, text: `Evolves ${weapon.name}`, ready: true } : undefined,
     };
   }
-  if (choice.kind === 'ability') {
+  if (choice.kind === 'runAbility') {
     const def = RUN_ABILITY_MAP.get(choice.id)!;
+    const lvl = def.levels[choice.level - 1];
     return {
       icon: def.icon,
       name: def.name,
-      tag: choice.isNew ? 'NEW TACTICAL SKILL' : `SKILL LEVEL ${choice.level}`,
-      tagColor: choice.isNew ? '#7af0a0' : '#8ef2ff',
-      text: choice.isNew ? `${def.description} ${def.levels[0].text}.` : def.levels[choice.level - 1].text,
+      nameAr: def.nameAr,
+      tag: choice.isNew ? 'NEW TACTICAL' : `TACTICAL LV ${choice.level}`,
+      tagColor: choice.isNew ? '#4af0a0' : '#7dfcff',
+      text: lvl?.text ?? def.description,
     };
   }
   const food = choice.kind === 'food';
@@ -66,7 +69,6 @@ export default function LevelUpModal({ modal, hud, game }: { modal: Extract<Moda
   const [selected, setSelected] = useState(0);
   const [banishing, setBanishing] = useState(false);
   const [ready, setReady] = useState(false);
-  const openedAt = useRef(performance.now());
   const choices = modal.choices;
 
   // Ignore input briefly so a thumb already on the screen can't pick a card by accident.
@@ -92,8 +94,6 @@ export default function LevelUpModal({ modal, hud, game }: { modal: Extract<Moda
       else if (['ArrowRight', 'KeyD', 'ArrowDown', 'KeyS'].includes(e.code)) setSelected((s) => (s + 1) % choices.length);
       else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') {
         e.preventDefault();
-        // Space is also the special-ability key: ignore a press that was meant for the fight.
-        if (e.code === 'Space' && performance.now() - openedAt.current < 700) return;
         pick(selected);
       } else if (/^Digit[1-4]$/.test(e.code)) {
         const i = Number(e.code.slice(5)) - 1;
@@ -132,16 +132,21 @@ export default function LevelUpModal({ modal, hud, game }: { modal: Extract<Moda
                 style={{ animationDelay: `${i * 60}ms` }}
               >
                 <div className="flex w-12 shrink-0 justify-center">
-                  <PixelSprite def={info.icon} scale={3} />
+                  <PixelSprite def={info.icon} scale={2.6} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col landscape:items-center">
-                  <span className="text-[10px]" style={{ color: info.tagColor }}>
+                  <span className="text-[10px] font-black tracking-wide" style={{ color: info.tagColor }}>
                     {info.tag}
                   </span>
-                  <span className="text-[15px] leading-tight">{info.name}</span>
-                  <span className="mt-0.5 text-[10px] leading-snug text-[#efd6c0]">{info.text}</span>
+                  <span className="text-[15px] font-black leading-tight">{info.name}</span>
+                  {info.nameAr && (
+                    <span lang="ar" dir="rtl" className="arabic text-[12px] leading-tight text-[#ffd34d]">
+                      {info.nameAr}
+                    </span>
+                  )}
+                  <span className="mt-0.5 text-[11px] font-semibold leading-snug text-[#efd6c0]">{info.text}</span>
                   {info.hint && (
-                    <span className="mt-1 flex items-center gap-1 text-[10px] text-[#ffd34d]">
+                    <span className="mt-1 flex items-center gap-1 text-[10px] font-bold text-[#ffd34d]">
                       <PixelSprite def={info.hint.icon} scale={1} />
                       {info.hint.text}
                       {info.hint.ready && ' ✓'}

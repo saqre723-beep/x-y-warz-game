@@ -61,9 +61,9 @@ export default function StagesScreen({ onBack, onStart }: { onBack: () => void; 
                   <StagePreview stage={s} locked={!unlocked} />
                   {!unlocked && <PixelSprite def={UI.lock} scale={3} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />}
                 </span>
-                <span className="pt-1 text-[10px] leading-tight sm:text-[15px]">{s.name}</span>
+                <span className="px-1 pt-1 text-[11px] font-extrabold leading-tight sm:text-[14px]">{s.name}</span>
                 {s.nameAr && (
-                  <span lang="ar" dir="rtl" className="arabic text-[13px]" style={{ color: s.accent }}>
+                  <span lang="ar" dir="rtl" className="arabic pb-1 text-[13px]" style={{ color: s.accent }}>
                     {s.nameAr}
                   </span>
                 )}
@@ -72,9 +72,9 @@ export default function StagesScreen({ onBack, onStart }: { onBack: () => void; 
           })}
         </div>
         <div className="grid gap-2 sm:grid-cols-[1.2fr_1fr]">
-          <div className="px-panel text-[10px] leading-relaxed">
-            <p style={{ color: stage.accent }}>{stage.description}</p>
-            <p className="text-[#ecd2ba]">Boss: {ENEMY_MAP.get(stage.finalBoss)?.name ?? '???'}</p>
+          <div className="px-panel text-[12px] leading-relaxed">
+            <p className="font-extrabold" style={{ color: stage.accent }}>{stage.description}</p>
+            <p className="font-semibold text-[#ecd2ba]">Boss: {ENEMY_MAP.get(stage.finalBoss)?.name ?? '???'}</p>
             {!open && stage.unlock && <UnlockRow kind="stages" id={stage.id} rule={stage.unlock} />}
           </div>
           <div className="grid grid-cols-3 gap-1.5">
@@ -84,10 +84,10 @@ export default function StagesScreen({ onBack, onStart }: { onBack: () => void; 
                 type="button"
                 disabled={m.locked}
                 onClick={click(() => setMode(m.id))}
-                className={cn('px-card flex flex-col items-center justify-center py-1 text-[10px] disabled:opacity-50', mode === m.id && 'px-card-hi')}
+                className={cn('px-card flex flex-col items-center justify-center py-1.5 text-[11px] font-extrabold disabled:opacity-50', mode === m.id && 'px-card-hi')}
               >
                 <span>{m.label}</span>
-                <span className={cn('text-[#ffd34d]', !m.locked && 'text-[15px]')}>{m.sub}</span>
+                <span className={cn('font-black text-[#ffd34d]', !m.locked && 'text-[15px]')}>{m.sub}</span>
               </button>
             ))}
           </div>

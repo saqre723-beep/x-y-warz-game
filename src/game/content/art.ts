@@ -1,167 +1,377 @@
-/** Shared pixel art: weapon icons and projectile sprites. '.' = transparent. */
+/**
+ * Smooth 2D cel-shaded cartoon weapon icons and projectile sprites.
+ * Pre-rendered at 4× HD onto cached offscreen canvases via `vSprite()` for zero hot-loop cost.
+ */
 import type { SpriteDef } from '../types';
+import { INK, celEllipse, celRoundRect, flameTongue, inkFill, starPath, vSprite } from '../art/cartoon';
+import { TAU } from '../util';
 
-const sprite = (palette: Record<string, string>, rows: string[], outline?: string): SpriteDef => ({
-  palette,
-  frames: [rows],
-  outline,
+/** Smooth curved khanjar dagger helper (shared by icon, projectile & royal evolution). */
+function drawKhanjar(
+  g: CanvasRenderingContext2D,
+  bladeHi: string,
+  bladeBase: string,
+  bladeShade: string,
+  guard: string,
+  hilt: string,
+  gem: string,
+  ink = INK,
+) {
+  // Curved Nabataean J-blade
+  g.beginPath();
+  g.moveTo(0, -5.8);
+  g.bezierCurveTo(2.4, -3.5, 2.8, -0.5, 1.4, 2.2);
+  g.lineTo(-1.1, 2.2);
+  g.bezierCurveTo(-0.3, -0.4, -0.5, -3.2, 0, -5.8);
+  g.closePath();
+  const grad = g.createLinearGradient(-1.5, -5, 2.5, 2);
+  grad.addColorStop(0, bladeHi);
+  grad.addColorStop(0.55, bladeBase);
+  grad.addColorStop(1, bladeShade);
+  inkFill(g, grad, 1.0, ink);
+
+  // Gleaming blade center ridge
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 0.6;
+  g.beginPath();
+  g.moveTo(0.2, -4.6);
+  g.quadraticCurveTo(1.2, -1.5, 0.3, 1.6);
+  g.stroke();
+
+  // Curved brass cross-guard
+  celRoundRect(g, -2.6, 1.8, 5.2, 1.5, 0.7, guard, '#9a5a14', '#fff6b8', 0.85, ink);
+  // Pommel hilt + jewel
+  celRoundRect(g, -1.2, 3.2, 2.4, 2.4, 0.9, hilt, '#5a1218', '#ff8a8a', 0.85, ink);
+  celEllipse(g, 0, 2.5, 0.7, 0.7, gem, '#5a1018', '#ffffff', 0.4, ink);
+}
+
+/** Smooth cel-shaded crescent axe blade helper. */
+function drawCrescent(g: CanvasRenderingContext2D, r: number, hi: string, mid: string, dark: string, gold: string, ink = INK) {
+  g.beginPath();
+  g.arc(0, 0, r, -Math.PI * 0.78, Math.PI * 0.78, false);
+  g.quadraticCurveTo(r * 0.05, r * 0.35, -r * 0.15, 0);
+  g.quadraticCurveTo(r * 0.05, -r * 0.35, Math.cos(-Math.PI * 0.78) * r, Math.sin(-Math.PI * 0.78) * r);
+  g.closePath();
+  const grad = g.createLinearGradient(-r, -r, r, r);
+  grad.addColorStop(0, hi);
+  grad.addColorStop(0.55, mid);
+  grad.addColorStop(1, dark);
+  inkFill(g, grad, 1.15, ink);
+
+  // Gleaming razor outer crescent arc
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 0.85;
+  g.beginPath();
+  g.arc(0, 0, r - 1.1, -Math.PI * 0.55, Math.PI * 0.55, false);
+  g.stroke();
+
+  // Golden ornament hub
+  celEllipse(g, -r * 0.25, 0, r * 0.26, r * 0.26, gold, '#8a5514', '#fff8c8', 0.75, ink);
+}
+
+/** Smooth glowing X-Y crossed neon blade helper. */
+function drawCrossBlade(g: CanvasRenderingContext2D, len: number, thick: number, cyan: string, mag: string, goldCenter = false, ink = INK) {
+  const arm = (ang: number, color: string, hi: string) => {
+    g.save();
+    g.rotate(ang);
+    g.beginPath();
+    g.moveTo(-len, 0);
+    g.quadraticCurveTo(0, -thick, len, 0);
+    g.quadraticCurveTo(0, thick, -len, 0);
+    g.closePath();
+    inkFill(g, color, 1.0, ink);
+    g.strokeStyle = hi;
+    g.lineWidth = Math.max(0.7, thick * 0.35);
+    g.beginPath();
+    g.moveTo(-len * 0.78, 0);
+    g.lineTo(len * 0.78, 0);
+    g.stroke();
+    g.restore();
+  };
+  arm(Math.PI / 4, cyan, '#ffffff');
+  arm(-Math.PI / 4, mag, '#ffffff');
+  celEllipse(g, 0, 0, thick * (goldCenter ? 1.15 : 0.9), thick * (goldCenter ? 1.15 : 0.9), goldCenter ? '#ffd34d' : '#ffffff', '#b8761a', '#ffffff', 0.75, ink);
+}
+
+/* ================================================================ WEAPON ICONS */
+
+function makeLashIcon(color: string, hi: string, handle: string, evolved = false): SpriteDef {
+  return vSprite(16, 16, (g) => {
+    // Coiled glowing whip curve
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(4.2, 12.2);
+    g.bezierCurveTo(6.5, 9.5, 13.5, 10.5, 12.5, 5.2);
+    g.bezierCurveTo(11.6, 1.4, 5.2, 1.8, 5.4, 5.2);
+    g.bezierCurveTo(5.6, 7.6, 9.4, 7.2, 9.6, 5.0);
+    g.strokeStyle = evolved ? '#ffd34d' : INK;
+    g.lineWidth = evolved ? 3.8 : 3.4;
+    g.stroke();
+    g.strokeStyle = color;
+    g.lineWidth = 2.0;
+    g.stroke();
+    g.strokeStyle = hi;
+    g.lineWidth = 0.7;
+    g.stroke();
+    // Wooden/gold whip handle
+    g.save();
+    g.translate(3.8, 12.6);
+    g.rotate(Math.PI / 4);
+    celRoundRect(g, -1.3, -2.5, 2.6, 4.5, 0.9, handle, '#3a140c', '#ffd34d', 0.85, INK);
+    g.restore();
+  });
+}
+
+export const ICON_LASH = makeLashIcon('#f0a854', '#fff2c8', '#8a4b2a', false);
+export const ICON_CRIMSON_LASH = makeLashIcon('#ff3258', '#ffd0d8', '#ffd34d', true);
+
+export const ICON_KHANJAR = vSprite(16, 16, (g) => {
+  g.save();
+  g.translate(8.2, 8.2);
+  g.rotate(Math.PI / 4);
+  drawKhanjar(g, '#ffffff', '#6fe4ff', '#2882b0', '#ffce54', '#c91f2a', '#ffd34d');
+  g.restore();
 });
 
-/** Make a recolored copy of a sprite (used for evolved weapon icons). */
-export const recolor = (base: SpriteDef, palette: Record<string, string>, outline?: string): SpriteDef => ({
-  ...base,
-  palette: { ...base.palette, ...palette },
-  outline: outline ?? base.outline,
+export const ICON_HALO = vSprite(16, 16, (g) => {
+  // Golden spinning halo of royal khanjars
+  g.beginPath();
+  g.arc(8, 8, 5.8, 0, TAU);
+  g.strokeStyle = INK;
+  g.lineWidth = 3.2;
+  g.stroke();
+  g.strokeStyle = '#ffd34d';
+  g.lineWidth = 1.9;
+  g.stroke();
+  for (let i = 0; i < 4; i++) {
+    g.save();
+    g.translate(8, 8);
+    g.rotate((i * Math.PI) / 2 + Math.PI / 4);
+    g.translate(0, -5.6);
+    g.beginPath();
+    g.moveTo(0, -2.4);
+    g.lineTo(1.6, 0.8);
+    g.lineTo(-1.6, 0.8);
+    g.closePath();
+    inkFill(g, '#fff6c8', 0.75);
+    g.restore();
+  }
+  celEllipse(g, 8, 8, 2.3, 2.3, '#ff4a5a', '#9a1428', '#ffd0d6', 0.85, INK);
 });
 
-export const ICON_LASH = sprite({ r: '#e8a860', w: '#ffe2ae', b: '#7a3a22', g: '#ffce54' }, [
-  '......rrrr..', '....rrw..wr.', '...rw.....r.', '...r..rr..r.', '...w..rwrr..', '....r.......',
-  '.....rr.....', '......bb....', '.....bbg....', '....bbg.....', '...bbg......', '...gg.......',
-]);
+function makeBoltIcon(orbHi: string, orbMid: string, shaft: string, evolved = false): SpriteDef {
+  return vSprite(16, 16, (g) => {
+    // Wand shaft
+    g.save();
+    g.translate(8, 8);
+    g.rotate(Math.PI / 4);
+    celRoundRect(g, -1.2, -1.5, 2.4, 8.2, 0.9, shaft, '#4a1c14', '#ffd34d', 0.9, INK);
+    celRoundRect(g, -2.1, -2.0, 4.2, 1.4, 0.6, '#ffce54', '#9a5a14', '#fff6c0', 0.75, INK);
+    // Glowing starlight tip
+    starPath(g, 0, -4.4, evolved ? 4.2 : 3.5, evolved ? 1.8 : 1.5, 4, 0);
+    inkFill(g, orbMid, 0.95, evolved ? '#ffd34d' : INK);
+    celEllipse(g, 0, -4.4, 1.4, 1.4, '#ffffff', orbHi, '#ffffff', 0, INK);
+    g.restore();
+  });
+}
 
-export const ICON_KHANJAR = sprite({ w: '#f2fbff', c: '#7fe9ff', d: '#2f8fb8', g: '#ffce54', r: '#c91f2a', b: '#8a5a1e' }, [
-  '.........ww.', '........wcd.', '.......wcd..', '......wwcd..', '......wcd...', '......wcd...',
-  '..g..wwcd...', '..gggwcdd...', '...rggg.....', '..rrb.g.....', '.bbg........', '.gg.........',
-]);
+export const ICON_BOLT = makeBoltIcon('#b8f4ff', '#3fd6ff', '#8a4b2a', false);
+export const ICON_STARFALL = makeBoltIcon('#fff9c8', '#ffd34d', '#c91f2a', true);
 
-export const ICON_BOLT = sprite({ c: '#4fe6ff', w: '#ffffff', g: '#ffce54', b: '#8a4b2a' }, [
-  '.......c....', '......cwc...', '.....cwwwc..', '......cwc...', '....g..c....', '....gg......',
-  '...bb.......', '..gbb.......', '..bb........', '.bb.........', 'gb..........', 'g...........',
-]);
+function makeAxeIcon(hi: string, mid: string, dark: string, evolved = false): SpriteDef {
+  return vSprite(16, 16, (g) => {
+    g.save();
+    g.translate(8, 8);
+    // Curved wooden handle
+    g.rotate(-Math.PI / 5);
+    celRoundRect(g, -1.1, -3.5, 2.2, 10.2, 0.8, evolved ? '#ffd34d' : '#8a4b2a', '#4a2010', '#ffe49e', 0.9, INK);
+    g.translate(1.5, -2.2);
+    g.rotate(Math.PI * 0.15);
+    drawCrescent(g, 4.8, hi, mid, dark, '#ffce54', evolved ? '#ffd34d' : INK);
+    g.restore();
+  });
+}
 
-export const ICON_AXE = sprite({ s: '#8fa0b8', w: '#eef4ff', b: '#8a4b2a', g: '#ffce54' }, [
-  '...wwww.....', '..wws.......', '.wws..b.....', '.ws...bb....', '.ws..gb.....', '.ws.gb......',
-  '.wwsb...s...', '..wwwsssw...', '...bwwww....', '..bb........', '.bg.........', 'gg..........',
-]);
+export const ICON_AXE = makeAxeIcon('#ffffff', '#9eb4d0', '#5a6b88', false);
+export const ICON_TWIN_CRESCENT = makeAxeIcon('#fff6ff', '#c98aff', '#6b32b0', true);
 
-export const ICON_FROST = sprite({ w: '#f0fdff', i: '#8fe4ff', c: '#3a8fe0', g: '#d9a441', b: '#7a4a22' }, [
-  '..i...w.....', '...i.w..i...', '..w..i.w....', '...i..w.i...', '....w.i.....', '...gggggg...',
-  '..gcwcwcwg..', '...gggggg...', '....gbbg....', '.....gg.....', '....gggg....',
-]);
+function makeFrostIcon(mist: string, core: string, evolved = false): SpriteDef {
+  return vSprite(16, 16, (g) => {
+    // Swirling ice-incense snowflake + brass censer cup
+    g.save();
+    g.translate(8, 5.4);
+    for (let i = 0; i < 3; i++) {
+      g.rotate(Math.PI / 3);
+      g.strokeStyle = evolved ? '#ffd34d' : INK;
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.moveTo(0, -4.2);
+      g.lineTo(0, 4.2);
+      g.stroke();
+      g.strokeStyle = mist;
+      g.lineWidth = 1.2;
+      g.stroke();
+    }
+    celEllipse(g, 0, 0, 1.8, 1.8, core, '#1a5eb8', '#ffffff', 0.7, INK);
+    g.restore();
+    // Ornate golden censer bowl at bottom
+    celRoundRect(g, 3.6, 10.0, 8.8, 3.2, 1.3, '#e0a238', '#8a5014', '#fff2b0', 0.9, INK);
+    celRoundRect(g, 5.4, 13.0, 5.2, 1.6, 0.7, '#b8761a', '#6a380c', '#ffd34d', 0.8, INK);
+  });
+}
 
-export const ICON_LANTERN = sprite({ g: '#d99a35', y: '#fff0a0', o: '#ff9a2a', r: '#d9461c', b: '#8a5518' }, [
-  '....gg....', '...g..g...', '....gg....', '...gggg...', '..gyyyyg..', '.gbyoyyobg', '.gyooooyg.', '.gorrrrog.', '..gorrog..', '...gggg...', '..bbbbbb..',
-]);
+export const ICON_FROST = makeFrostIcon('#c8f6ff', '#48b8ff', false);
+export const ICON_OASIS_ZERO = makeFrostIcon('#ffffff', '#3890ff', true);
 
-export const ICON_LIGHTNING = sprite({ y: '#ffe95a', w: '#ffffff', r: '#8a4a3a', d: '#5a2a28' }, [
-  'rr...yyy..rr', 'rd..yyw...dr', 'r..yyw.....r', 'rd.yyyyyy.dr', '.....yyw....', 'r...yyw....r',
-  'rd..yw....dr', 'r..yy......r', 'rr.y......rr', 'rdr......rdr',
-]);
+function makeLanternIcon(flameOuter: string, flameInner: string, evolved = false): SpriteDef {
+  return vSprite(16, 16, (g) => {
+    // Brass top ring
+    g.strokeStyle = INK;
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.arc(8, 2.5, 1.5, 0, TAU);
+    g.stroke();
+    g.strokeStyle = '#ffd34d';
+    g.lineWidth = 1.1;
+    g.stroke();
+    // Glowing rounded glass flask belly
+    celEllipse(g, 8, 9.2, 5.0, 4.8, flameOuter, '#7a2018', flameInner, 1.05, evolved ? '#ffd34d' : INK);
+    flameTongue(g, 8, 11.4, 3.4, 5.2, flameOuter, flameInner, 0, 0.65);
+    // Brass dome cap & base
+    celRoundRect(g, 4.4, 3.6, 7.2, 2.0, 0.9, '#e0a238', '#8a5214', '#fff2b0', 0.85, INK);
+    celRoundRect(g, 4.8, 13.0, 6.4, 1.8, 0.8, '#c88624', '#6a3a10', '#ffd34d', 0.85, INK);
+  });
+}
 
-export const ICON_CROSS = sprite({ c: '#3ef2ff', m: '#ff45d8', w: '#ffffff' }, [
-  'cc.......mm', '.cc.....mm.', '..cc...mm..', '...cc.mm...', '....www....', '....www....',
-  '....mcc....', '...mm.cc...', '..mm...cc..', '.mm.....cc.', 'mm.......cc',
-]);
+export const ICON_LANTERN = makeLanternIcon('#ff8a2a', '#fff4a8', false);
+export const ICON_INFERNO = makeLanternIcon('#3a8bff', '#ffe68a', true);
 
-export const ICON_HALO = sprite({ c: '#7fe9ff', w: '#f2fbff', y: '#ffce54', r: '#c91f2a' }, [
-  '....wccc....', '..ww....cc..', '.wy......yc.', '.w...yy...c.', 'w...yrry...c', 'c...yrry...w',
-  '.c...yy...w.', '.cy......yw.', '..cc....ww..', '....cccw....',
-], '#ffce54');
+function makeLightningIcon(color: string, evolved = false): SpriteDef {
+  return vSprite(16, 16, (g) => {
+    g.beginPath();
+    g.moveTo(9.8, 1.4);
+    g.lineTo(3.8, 8.6);
+    g.lineTo(7.8, 8.6);
+    g.lineTo(6.0, 14.8);
+    g.lineTo(12.4, 7.0);
+    g.lineTo(8.4, 7.0);
+    g.closePath();
+    inkFill(g, color, 1.25, evolved ? '#ffd34d' : INK);
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(9.1, 3.2);
+    g.lineTo(5.8, 7.8);
+    g.lineTo(8.4, 7.8);
+    g.lineTo(7.2, 12.2);
+    g.lineTo(10.6, 7.8);
+    g.lineTo(8.0, 7.8);
+    g.closePath();
+    g.fill();
+  });
+}
 
-export const ICON_X = sprite({ c: '#3ef2ff', m: '#ff45d8', w: '#ffffff', y: '#ffce54' }, [
-  'cwc.....mwm', 'wcwc...mwmw', '.cwcy.ymwm.', '..cwcymwm..', '...ywwwy...', '....www....',
-  '...ywwwy...', '..mwmycwc..', '.mwmy.ycwc.', 'wmwm...cwcw', 'mwm.....cwc',
-], '#ffce54');
+export const ICON_LIGHTNING = makeLightningIcon('#ffe84a', false);
+export const ICON_TEMPEST = makeLightningIcon('#5ff6ff', true);
 
-/* ---------------------------------------------------------------- projectiles */
+export const ICON_CROSS = vSprite(16, 16, (g) => {
+  g.save();
+  g.translate(8, 8);
+  drawCrossBlade(g, 6.5, 1.75, '#3ef2ff', '#ff45d8', false);
+  g.restore();
+});
 
-export const P_BOLT = sprite({ c: '#2fd6ff', w: '#ffffff', g: '#ffce54' }, ['gg..ccc...', '.gccwwwwc.', 'ggcwwwwwwc', '.gccwwwwc.', 'gg..ccc...'], '#0c2c4a');
+export const ICON_X = vSprite(16, 16, (g) => {
+  // Golden evolution halo behind vibrant cyan & magenta crossed X-Y blades
+  g.strokeStyle = '#ffd34d';
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.arc(8, 8, 6.4, 0, TAU);
+  g.stroke();
+  g.save();
+  g.translate(8, 8);
+  drawCrossBlade(g, 6.8, 2.05, '#3ef2ff', '#ff45d8', true, INK);
+  g.restore();
+});
 
-export const P_STAR = sprite({ y: '#ffd34d', w: '#ffffff', c: '#8ef6ff' }, [
-  '...c...', '...w...', '.cwyw..', 'cwyyywc', '.cwywc.', '...w...', '...c...',
-], '#5a3200');
+/* ================================================================ PROJECTILES */
 
-export const P_CRESCENT = sprite({ s: '#8fa0b8', w: '#f4f9ff', g: '#ffce54', b: '#8a4b2a' }, [
-  '....wwww..', '..wwsss...', '.wws......', '.ws..g....', 'wws.gbg...', 'wws..g....', '.ws......w', '.wws....ww', '..wwssswww', '....wwww..',
-], '#141a2c');
+export const P_BOLT = vSprite(14, 8, (g) => {
+  // Sleek cyan-gold Nabataean energy bolt pointing right
+  g.beginPath();
+  g.moveTo(13, 4);
+  g.quadraticCurveTo(9, 1.2, 4.5, 2.2);
+  g.lineTo(1.2, 4);
+  g.lineTo(4.5, 5.8);
+  g.quadraticCurveTo(9, 6.8, 13, 4);
+  g.closePath();
+  const grad = g.createLinearGradient(1, 4, 13, 4);
+  grad.addColorStop(0, '#ffd34d');
+  grad.addColorStop(0.45, '#3ef2ff');
+  grad.addColorStop(1, '#ffffff');
+  inkFill(g, grad, 1.0);
+  // Crisp white streak
+  g.fillStyle = '#ffffff';
+  g.beginPath();
+  g.ellipse(8.2, 4, 2.8, 0.9, 0, 0, TAU);
+  g.fill();
+});
 
-export const P_KHANJAR = sprite({ w: '#f6feff', c: '#7fe9ff', d: '#3aa6cc', g: '#ffce54', r: '#e03131' }, [
-  '..w....', '..wc...', '...wc..', '...wcd.', '...wcd.', '...wcd.', '..wcd..', '..wcd..', '.ggggg.', '..rg...', '..rr...', '..gg...',
-], '#0c2b4a');
+export const P_STAR = vSprite(12, 12, (g) => {
+  starPath(g, 6, 6, 5.2, 2.1, 4, 0);
+  inkFill(g, '#ffd34d', 1.0, '#6a3600');
+  starPath(g, 6, 6, 3.0, 1.2, 4, 0);
+  g.fillStyle = '#ffffff';
+  g.fill();
+});
 
-export const P_ROYAL_KHANJAR = recolor(P_KHANJAR, { w: '#fffbe6', c: '#ffd76a', d: '#d9902a', g: '#ff5a4a', r: '#8ef6ff' }, '#4a1a08');
+export const P_CRESCENT = vSprite(15, 15, (g) => {
+  g.save();
+  g.translate(7.5, 7.5);
+  drawCrescent(g, 6.0, '#ffffff', '#b8cae0', '#637594', '#ffce54');
+  g.restore();
+});
 
-export const P_CROSS = sprite({ c: '#3ef2ff', w: '#ffffff', m: '#ff45d8' }, [
-  'cc.......mm', 'cwc.....mwm', '.cwc...mwm.', '..cwc.mwm..', '...cwwwm...', '....www....',
-  '...mwwwc...', '..mwm.cwc..', '.mwm...cwc.', 'mwm.....cwc', 'mm.......cc',
-], '#1c0630');
+export const P_GIANT_CRESCENT = vSprite(19, 19, (g) => {
+  g.save();
+  g.translate(9.5, 9.5);
+  drawCrescent(g, 8.2, '#ffffff', '#d7a8ff', '#7234b8', '#ffd34d', '#280a44');
+  g.restore();
+});
 
-export const P_FLASK = sprite({ g: '#d99a35', o: '#ff8a2a', y: '#fff0a0' }, [
-  '..gg..', '.g..g.', '..gg..', '.gyyg.', 'gyooyg', 'goooog', '.gggg.',
-]);
+export const P_KHANJAR = vSprite(10, 14, (g) => {
+  g.save();
+  g.translate(5, 7);
+  drawKhanjar(g, '#ffffff', '#6fe4ff', '#2882b0', '#ffce54', '#c91f2a', '#ffd34d');
+  g.restore();
+});
 
-export const P_INFERNO_FLASK = recolor(P_FLASK, { g: '#ffce54', o: '#3a7bff', y: '#bfe6ff' });
+export const P_ROYAL_KHANJAR = vSprite(11, 15, (g) => {
+  g.save();
+  g.translate(5.5, 7.5);
+  drawKhanjar(g, '#ffffff', '#ffe066', '#d48216', '#ff4a5a', '#7fe9ff', '#ffffff', '#3a1408');
+  g.restore();
+});
 
-export const P_GIANT_CRESCENT = sprite({ s: '#c7a0ff', w: '#fffdf2', g: '#ffce54', d: '#8a5ad0' }, [
-  '......wwwww...', '...wwwssss....', '..wwsdd.......', '.wwsd.........', '.wsd...g......', 'wwsd..ggg.....',
-  'wwsd...g......', 'wwsd..........', '.wsd..........', '.wwsd.......w.', '..wwsdd...sww.', '...wwwssswww..', '......wwww....',
-], '#2a0f4a');
+export const P_CROSS = vSprite(14, 14, (g) => {
+  g.save();
+  g.translate(7, 7);
+  drawCrossBlade(g, 6.0, 1.7, '#3ef2ff', '#ff45d8', false);
+  g.restore();
+});
 
-export const P_XBLADE = sprite({ c: '#3ef2ff', m: '#ff45d8', w: '#ffffff', y: '#ffce54' }, [
-  'cc.............mm', 'cwc...........mwm', '.cwc.........mwm.', '..cwc.......mwm..', '...cwc.....mwm...',
-  '....cwc...mwm....', '.....cwcymwm.....', '......cwwwm......', '......ywwwy......', '......mwwwc......',
-  '.....mwmycwc.....', '....mwm...cwc....', '...mwm.....cwc...', '..mwm.......cwc..', '.mwm.........cwc.',
-  'mwm...........cwc', 'mm.............cc',
-], '#16052a');
+export const P_XBLADE = vSprite(22, 22, (g) => {
+  g.save();
+  g.translate(11, 11);
+  drawCrossBlade(g, 9.6, 2.3, '#3ef2ff', '#ff45d8', true);
+  g.restore();
+});
 
-/* ---------------------------------------------------------------- ability icons */
+export const P_FLASK = vSprite(10, 11, (g) => {
+  celEllipse(g, 5, 6.8, 3.6, 3.3, '#ff8a2a', '#b83214', '#fff0a0', 0.95, INK);
+  celRoundRect(g, 3.2, 1.8, 3.6, 2.1, 0.7, '#e0a238', '#8a5214', '#fff2b0', 0.85, INK);
+});
 
-export const AB_WARCRY = sprite({ r: '#e03131', o: '#ff9a2a', y: '#fff0a0', k: '#3a1010' }, [
-  'r....r....r', '.o...o...o.', '..rrrrrrr..', '..royyyor..', 'rorykykyror', '..ryyyyyr..', '..rykkkyr..', '..rokkkor..', '...rrrrr...', '.o...o...o.', 'r....r....r',
-]);
-export const AB_SLAM = sprite({ g: '#ffce54', w: '#fff6d0', s: '#c87a50', d: '#6a3230', k: '#2a1018' }, [
-  '....www....', '...gggww...', '...ggggw...', '...ggggg...', '....ggg....', 'w....g....w', '.sssskssss.', 'ssdskkksdss', 'sdkkskskkds', 'dk.k.k.k.kd',
-]);
-export const AB_BLINK = sprite({ c: '#4fe6ff', w: '#ffffff', b: '#2a7fd0', r: '#e03131' }, [
-  '.......www.', '......wrwr.', 'b..b..rwrw.', '..b..b.ccc.', 'bb.bbccccc.', '..b.b.ccwcc', 'b.bb.bccc..', '...b.cc.cc.', '.b..cc...c.', '...cc....cc',
-]);
-export const AB_SCAN = sprite({ c: '#3ef2ff', w: '#ffffff', d: '#14708a', r: '#ff4a5a' }, [
-  '...ccccc...', '.cc.....cc.', '.c..ddd..c.', 'c..d...d..c', 'c.d.rrr.d.c', 'ccd.rwr.dcc', 'c.d.rrr.d.c', 'c..d...d..c', '.c..ddd..c.', '.cc.....cc.', '...ccccc...',
-]);
-export const AB_VORTEX = sprite({ w: '#ffffff', c: '#7fe9ff', m: '#c06aff', d: '#5a3aa0' }, [
-  '..ccccccc..', '.cwwwwwwwc.', '..mmmmmcc..', '...cwwwcm..', '..mccccm...', '...dcwcd...', '....cccm...', '...dmcd....', '....cc.....', '.....c.....',
-]);
-export const AB_VOLLEY = sprite({ c: '#4fe6ff', w: '#ffffff', g: '#ffce54' }, [
-  '....w......', 'w...c...w..', '.c..c..c...', '..c.g.c....', '...ggg.....', 'wccgwgccw..', '...ggg.....', '..c.g.c....', '.c..c..c...', 'w...c...w..', '....w......',
-]);
-export const AB_STARS = sprite({ y: '#ffd34d', w: '#ffffff', p: '#ff7a9a' }, [
-  '.......p...', '......pw...', '..y..pwyw..', '..w.p..w...', 'ywwwy......', '..w.....p..', '..y....pw..', '......pwyw.', '...y....w..', '..ywy......', '...y.......',
-]);
-export const AB_BULWARK = sprite({ g: '#ffce54', s: '#6a7488', w: '#dfe8f5', r: '#c91f2a' }, [
-  'g.ggggggg.g', '.gwwwwwsg..', '.gwsrrssg..', 'ggwsrrssgg.', '.gwrrrrsg..', '.gwrrrrsg..', '.gwsrrssg..', 'g.gwsssg.g.', '...gssg....', '....gg.....',
-]);
-export const AB_TEMPEST = sprite({ y: '#ffe95a', w: '#ffffff', b: '#7a86b0', d: '#4a5278' }, [
-  '...bbbb....', '..bbbbbbb..', '.bbbbbbbbb.', 'bbbddddbbbb', '.dd.ww.dd..', '...ww.yy...', '..www..yy..', '...ww.yyy..', '..ww...yy..', '..w....y...',
-]);
-export const AB_INFERNO = sprite({ y: '#fff0a0', o: '#ff9a2a', r: '#e0461c', g: '#d99a35' }, [
-  '....r......', '.r..ro..r..', '.ro.oo.ro..', '.oyroyroy..', 'royyoyyoyr.', 'oyygggyyoo.', 'royg.gyyor.', '.roygyyor..', '..roooor...', '...rrrr....',
-]);
-export const AB_DASH = sprite({ w: '#fff2e0', o: '#ffb04a' }, [
-  '....oo.....', 'o...owo....', '..ooowwo...', 'ooowwwwwo..', '..ooowwo...', 'o...owo....', '....oo.....',
-]);
-export const AB_OVERDRIVE = sprite({ g: '#ffce54', w: '#fff6d0', r: '#e03131', o: '#ff8a3a' }, [
-  '.....w.....', '....wgw....', '...wgggw...', '..wgorogw..', '.wggrrrggw.', '..g.ror.g..', '..g.g.g.g..', '..g.g.g.g..', '..g.g.g.g..', '.ggggggggg.',
-]);
-export const RA_DECOY = sprite({ r: '#e03131', w: '#f4f1ea', k: '#151518', c: '#8ef6ff', s: '#c98a5e' }, [
-  '.c.rwrw...c', '..rwrwrw...', '..kkkkkk...', '..rwrwrw..c', '..wssssr...', 'c.rskskw...', '..wrsswr...', '...rwrw..c.', '..c....c...', '.c..cc..c..',
-]);
-export const RA_FREEZE = sprite({ c: '#8fe4ff', w: '#ffffff', b: '#3a8fe0', g: '#ffce54' }, [
-  '...bbbbb...', '.bb..w..bb.', '.b...w...b.', 'b....w....b', 'b....g....b', 'bww..gwwwwb', 'b.........b', '.b.c...c.b.', '.bb.....bb.', '...bbbbb...',
-]);
-export const RA_METEOR = sprite({ y: '#fff0a0', o: '#ff9a5a', p: '#ff5a7a', d: '#8a3a30' }, [
-  '........p.y', '......p.oy.', '.....poyo..', '...p.oyo.p.', '..oooyo.p..', '.oddyoo....', 'oddddoo....', 'odddddo....', '.odddo.....', '..ooo......',
-]);
-export const RA_WARD = sprite({ g: '#ffce54', c: '#7fe9ff', w: '#ffffff' }, [
-  '....ggg....', '..gg...gg..', '.g..ccc..g.', '.g.cwwcc.g.', 'g..cwccc..g', 'g..cwccc..g', 'g..ccccc..g', '.g..ccc..g.', '.g...c...g.', '..gg...gg..', '....ggg....',
-]);
-export const RA_OASIS = sprite({ g: '#5ac06a', l: '#a8f08a', b: '#8a5a34', w: '#4fb8ff', h: '#d8f8ff' }, [
-  '..gg.gg....', '.gllgllg...', 'gg.gbg.gg..', '...gb.g....', '....b......', '....bb.....', '.....b.....', '.wwwwwwwww.', 'wwhhwwwhwww', '.wwwwwwwww.',
-]);
-export const RA_MAGNET = sprite({ c: '#2fe0f0', w: '#ffffff', p: '#b05cff', y: '#ffce54' }, [
-  '.c...p...c.', 'cwc.....cwc', '.c.ppppp.c.', '..pp...pp..', 'p.p..y..p.p', '..p.ywy.p..', 'p.p..y..p.p', '..pp...pp..', '.c.ppppp.c.', 'cwc.....cwc', '.c...p...c.',
-]);
-/** Lock-on brackets drawn over marked enemies. */
-export const MARK_SPRITE: SpriteDef = {
-  palette: { c: '#3ef2ff', r: '#ff5a6a' }, outline: null,
-  frames: [['ccc.........ccc', 'c.............c', 'c.............c', '...............', '...............', '...............', '...............', '.......r.......', '...............', '...............', '...............', '...............', 'c.............c', 'c.............c', 'ccc.........ccc']],
-};
+export const P_INFERNO_FLASK = vSprite(10, 11, (g) => {
+  celEllipse(g, 5, 6.8, 3.6, 3.3, '#3a8bff', '#142c8a', '#ffe68a', 0.95, INK);
+  celRoundRect(g, 3.2, 1.8, 3.6, 2.1, 0.7, '#ffd34d', '#8a5214', '#ffffff', 0.85, INK);
+});

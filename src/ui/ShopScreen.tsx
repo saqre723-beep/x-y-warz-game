@@ -25,12 +25,12 @@ export default function ShopScreen({ onBack }: { onBack: () => void }) {
           const maxed = owned >= def.maxLevel;
           const cost = powerUpCost(def, owned);
           return (
-            <div key={def.id} className="px-card flex flex-col gap-1 p-1.5">
+            <div key={def.id} className="px-card flex flex-col gap-1.5 p-2">
               <div className="flex items-center gap-2">
-                <PixelSprite def={def.icon} scale={2} />
-                <span className="min-w-0 flex-1 text-[10px] sm:text-[15px]">{def.name}</span>
+                <PixelSprite def={def.icon} scale={1.8} />
+                <span className="min-w-0 flex-1 text-[12px] font-extrabold sm:text-[14px]">{def.name}</span>
               </div>
-              <p className="min-h-[24px] text-[10px] leading-tight text-[#d0a48c]">{def.description}</p>
+              <p className="min-h-[26px] text-[11px] font-semibold leading-snug text-[#d8ae94]">{def.description}</p>
               <Pips value={owned} max={def.maxLevel} />
               <PxButton
                 small

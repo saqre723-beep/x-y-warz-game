@@ -8,6 +8,12 @@ export const MAX_WEAPONS = 6;
 export const MAX_PASSIVES = 6;
 export const MAX_RUN_ABILITIES = 2;
 
+export const DASH_COOLDOWN = 4;
+export const DASH_DURATION = 0.18;
+export const DASH_IFRAMES = 0.3;
+export const OVERDRIVE_DURATION = 6;
+export const OVERDRIVE_MAX = 100;
+
 export const MAX_ENEMIES = 480;
 export const MAX_PROJECTILES = 600;
 export const MAX_ENEMY_SHOTS = 260;

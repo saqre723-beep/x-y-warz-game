@@ -1,46 +1,30 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { ABILITIES, ABILITY_MAP, CHARACTERS, WEAPONS, WEAPON_MAP } from '../game/content';
 import { audio } from '../game/audio/audio';
 import { isCharacterUnlocked, saveStore } from '../game/meta/save';
-import type { CharacterDef, SpriteDef } from '../game/types';
+import type { CharacterDef } from '../game/types';
 import { cn } from '../utils/cn';
 import { GoldAmount, PixelSprite, PxButton, ScreenFrame, useSave } from './common';
 import HeroSprite from './HeroSprite';
 import { UI } from './icons';
 import UnlockRow from './UnlockRow';
 
-/** Bars from 0 to 10, derived from each hero's bonuses so new heroes need no extra data. */
-function heroBars(c: CharacterDef): [string, number, string][] {
-  const b = { ...c.bonuses };
-  for (const [key, v] of Object.entries(c.perk?.dynamic?.(0.35) ?? {})) b[key as keyof typeof b] = (b[key as keyof typeof b] ?? 0) + (v ?? 0);
-  const n = (k: keyof typeof b) => b[k] ?? 0;
-  const bar = (v: number) => Math.max(1, Math.min(10, Math.round(v)));
+function statBars(c: CharacterDef): { label: string; pct: number; text: string; color: string }[] {
+  const b = c.bonuses;
+  const hp = Math.round(100 * (1 + (b.maxHp ?? 0)));
+  const spd = Math.round(100 * (1 + (b.moveSpeed ?? 0)));
+  const might = Math.round(100 * (1 + (b.might ?? 0) + (c.id === 'hanbala' ? 0.35 : 0)));
+  const area = Math.round(100 * (1 + (b.area ?? 0)));
+  const defLabel = (b.dodge ?? 0) > 0 ? 'DODGE' : 'ARMOR';
+  const defPct = (b.dodge ?? 0) > 0 ? Math.min(100, (b.dodge ?? 0) * 320) : Math.min(100, 18 + (b.armor ?? 0) * 20);
+  const defText = (b.dodge ?? 0) > 0 ? `${Math.round((b.dodge ?? 0) * 100)}%` : String(b.armor ?? 0);
   return [
-    ['HP', bar(5 + n('maxHp') * 8), '#ff5a6a'],
-    ['POWER', bar(4 + n('might') * 9 + n('attackSpeed') * 9 + n('crit') * 10 + n('burn') * 5 + n('cooldown') * 16), '#ff9a2a'],
-    ['DEFENSE', bar(3 + n('armor') * 1.3 + n('evasion') * 10 + n('knockResist')), '#8fb0ff'],
-    ['SPEED', bar(5 + n('moveSpeed') * 18), '#6af0a0'],
-    ['REACH', bar(4 + n('area') * 14 + n('duration') * 6 + n('magnet') * 5), '#e08aff'],
+    { label: 'HP', pct: Math.min(100, (hp / 160) * 100), text: String(hp), color: '#ff5268' },
+    { label: 'SPD', pct: Math.min(100, (spd / 130) * 100), text: `${spd}%`, color: '#5ff2ff' },
+    { label: 'MIGHT', pct: Math.min(100, (might / 145) * 100), text: `${might}%`, color: '#ff9a3a' },
+    { label: 'AREA', pct: Math.min(100, (area / 135) * 100), text: `${area}%`, color: '#d07cff' },
+    { label: defLabel, pct: defPct, text: defText, color: '#ffd34d' },
   ];
-}
-
-function InfoCard({ icon, color, tag, title, titleAr, children }: {
-  icon?: SpriteDef; color: string; tag: string; title: string; titleAr?: string; children: ReactNode;
-}) {
-  return (
-    <div className="px-card flex items-start gap-2 p-1 text-[10px]">
-      {icon && <PixelSprite def={icon} scale={2.5} className="mt-1" />}
-      <div className="min-w-0 flex-1 leading-snug">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2" style={{ color }}>
-          <span>
-            <span className="text-[#d0a48c]">{tag}</span> {title}
-          </span>
-          {titleAr && <span lang="ar" dir="rtl" className="arabic text-[12px] leading-none">{titleAr}</span>}
-        </div>
-        <p className="text-[#f4dcc4]">{children}</p>
-      </div>
-    </div>
-  );
 }
 
 export default function HeroesScreen({ playing, onBack, onNext }: { playing: boolean; onBack: () => void; onNext: () => void }) {
@@ -49,7 +33,8 @@ export default function HeroesScreen({ playing, onBack, onNext }: { playing: boo
   const hero = CHARACTERS.find((c) => c.id === id) ?? CHARACTERS[0];
   const open = isCharacterUnlocked(save, hero);
   const weapon = WEAPON_MAP.get(hero.weapon) ?? WEAPONS[0];
-  const special = ABILITY_MAP.get(hero.special) ?? ABILITIES[0];
+  const ability = ABILITY_MAP.get(hero.ability) ?? ABILITIES[0];
+  const bars = statBars(hero);
 
   const confirm = () => {
     saveStore.update((d) => {
@@ -64,14 +49,14 @@ export default function HeroesScreen({ playing, onBack, onNext }: { playing: boo
       onBack={onBack}
       right={<GoldAmount value={save.gold} />}
       footer={
-        <PxButton variant="gold" className="w-full text-[20px]" disabled={!open} onClick={confirm} autoFocus={window.matchMedia('(pointer: fine)').matches}>
+        <PxButton variant="gold" className="w-full text-[17px]" disabled={!open} onClick={confirm} autoFocus={window.matchMedia('(pointer: fine)').matches}>
           {!open ? 'LOCKED' : playing ? `NEXT → STAGE` : `SELECT ${hero.name}`}
         </PxButton>
       }
     >
-      <div className="mx-auto grid max-w-[1000px] items-start gap-2 min-[700px]:grid-cols-[1fr_1.02fr]">
-        <div className="flex min-w-0 flex-col gap-1">
-        <div className="grid grid-cols-5 gap-1">
+      <div className="mx-auto grid max-w-[1040px] gap-2 landscape:grid-cols-[1.06fr_1fr]">
+        {/* 5×2 hero roster grid: 5 new unlocked heroes on Row 1, 5 Petra veterans on Row 2 */}
+        <div className="grid grid-cols-5 gap-1 self-start">
           {CHARACTERS.map((c) => {
             const unlocked = isCharacterUnlocked(save, c);
             const active = c.id === hero.id;
@@ -84,53 +69,92 @@ export default function HeroesScreen({ playing, onBack, onNext }: { playing: boo
                   audio.play('select');
                   setId(c.id);
                 }}
-                className={cn('px-card flex min-w-0 flex-col items-center overflow-hidden pb-0.5', active && 'px-card-hi')}
+                className={cn('px-card flex min-w-0 flex-col items-center justify-end overflow-hidden px-0.5 pt-0.5 pb-1', active && 'px-card-hi')}
               >
-                <span className="relative flex w-full justify-center overflow-hidden">
-                  <HeroSprite hero={c} scale={2} uniform animate={active} dim={!unlocked} className="-ml-2" />
-                  {!unlocked && <PixelSprite def={UI.lock} scale={2} className="absolute top-1/2 left-1/2 -translate-x-1/2" />}
+                <span className="relative -ml-2.5 flex h-[50px] items-end justify-center sm:h-[58px]">
+                  <HeroSprite hero={c} scale={1.6} animate={active} dim={!unlocked} />
+                  {!unlocked && <PixelSprite def={UI.lock} scale={1.7} className="absolute top-1/2 left-[60%] -translate-x-1/2 -translate-y-1/2" />}
                 </span>
-                <span className="text-[10px]">{c.name}</span>
-                {c.nameAr && <span lang="ar" dir="rtl" className="arabic text-[12px] leading-tight text-[#ffd0a0]">{c.nameAr}</span>}
+                <span className="max-w-full truncate text-[9px] font-extrabold tracking-tight leading-tight sm:text-[10.5px]">{c.name}</span>
+                {c.nameAr && (
+                  <span lang="ar" dir="rtl" className="arabic text-[10.5px] leading-tight text-[#ffd34d]">
+                    {c.nameAr}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
-          <InfoCard icon={weapon.icon} color="#ffd34d" tag="WEAPON" title={weapon.name}>
-            {weapon.description}
-          </InfoCard>
-        </div>
 
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="px-panel flex items-center gap-2">
-            <HeroSprite hero={hero} scale={3} uniform animate dim={!open} className="-ml-3" />
+        {/* Hero profile panel: portrait + stat bars + Starter Weapon, Passive & Special Ability */}
+        <div className="px-panel flex flex-col gap-1 !p-2">
+          <div className="flex items-center gap-2">
+            <div className="flex shrink-0 flex-col items-center justify-end self-stretch rounded-[10px] bg-[#180a16]/65 px-1 pt-0.5">
+              <HeroSprite hero={hero} scale={1.85} animate dim={!open} className="-ml-2.5" />
+            </div>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-baseline gap-x-2 text-[15px] text-[#8ef2ff]">
-                {hero.nameAr && <span lang="ar" dir="rtl" className="arabic text-[18px] leading-tight text-[#ffd34d]">{hero.nameAr}</span>}
-                <span>/ {hero.name}</span>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-[15px] font-black text-[#8ef2ff]">{hero.name}</span>
+                {hero.nameAr && (
+                  <span lang="ar" dir="rtl" className="arabic text-[13px] text-[#ffd34d]">
+                    {hero.nameAr}
+                  </span>
+                )}
               </div>
-              <p className="text-[10px] text-[#d0a48c]">THE {hero.title.toUpperCase()}</p>
-              <div className="mt-1 flex flex-col gap-[3px]">
-                {heroBars(hero).map(([label, v, color]) => (
-                  <div key={label} className="flex items-center gap-2 text-[10px] leading-none">
-                    <span className="w-[52px] text-[#ecd2ba]">{label}</span>
-                    <span className="flex flex-1 gap-[2px]">
-                      {Array.from({ length: 10 }, (_, i) => (
-                        <span key={i} className="h-[7px] flex-1" style={{ background: i < v ? color : '#40202a' }} />
-                      ))}
+              <div className="text-[9.5px] font-extrabold text-[#d8ae94]">THE {hero.title.toUpperCase()}</div>
+              <div className="mt-0.5 flex flex-col gap-[2px]">
+                {bars.map((bar) => (
+                  <div key={bar.label} className="flex items-center gap-1.5 text-[9.5px] leading-none">
+                    <span className="w-10 text-[#d8ae94]">{bar.label}</span>
+                    <span className="h-[5px] flex-1 overflow-hidden rounded-full bg-[#180a16] ring-1 ring-[#0a0409]">
+                      <span className="block h-full rounded-full" style={{ width: `${Math.max(8, bar.pct)}%`, background: bar.color }} />
                     </span>
+                    <span className="w-8 text-right text-[#fff4e6]">{bar.text}</span>
                   </div>
                 ))}
               </div>
             </div>
           </div>
-          {!open && hero.unlock && <UnlockRow kind="characters" id={hero.id} rule={hero.unlock} />}
-          <InfoCard icon={special.icon} color={special.color} tag="SPECIAL" title={`${special.name} • ${special.cooldown}s`} titleAr={special.nameAr}>
-            {special.description}
-          </InfoCard>
-          <InfoCard color="#6af0a0" tag="PASSIVE" title={hero.perk?.name ?? ''}>
-            {hero.perk?.description ?? hero.description}
-          </InfoCard>
+
+          <div className="flex flex-col gap-1 text-[10px]">
+            {/* Starting weapon */}
+            <div className="px-card flex items-center gap-1.5 px-2 py-0.5">
+              <PixelSprite def={weapon.icon} scale={1.45} />
+              <div className="min-w-0 flex-1 leading-tight">
+                <span className="font-extrabold text-[#ffd34d]">STARTER • {weapon.name}</span>
+                <span className="block truncate font-semibold text-[#ecd2ba]">{weapon.description}</span>
+              </div>
+            </div>
+
+            {/* Passive perk */}
+            <div className="px-card px-2 py-0.5 leading-snug">
+              <div className="font-extrabold text-[#8ef2ff]">PASSIVE • {(hero.passiveName ?? 'TRAIT').toUpperCase()}</div>
+              <div className="font-semibold text-[#f4dcc4]">{hero.description}</div>
+            </div>
+
+            {/* Special Active Ability */}
+            <div className="px-card px-card-evo flex items-start gap-1.5 px-2 py-0.5 leading-snug">
+              <div className="pt-0.5">
+                <PixelSprite def={ability.icon} scale={1.55} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0">
+                  <span className="flex flex-wrap items-baseline gap-x-1.5 font-extrabold" style={{ color: ability.color }}>
+                    <span>SPECIAL [Q] • {ability.name}</span>
+                    {ability.nameAr && (
+                      <span lang="ar" dir="rtl" className="arabic text-[11px] text-[#ffd34d]">
+                        {ability.nameAr}
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-extrabold text-[#ffd34d]">{ability.cooldown}s</span>
+                </div>
+                <div className="font-semibold text-[#efd6c0]">{ability.description}</div>
+              </div>
+            </div>
+
+            {!open && hero.unlock && <UnlockRow kind="characters" id={hero.id} rule={hero.unlock} />}
+          </div>
         </div>
       </div>
     </ScreenFrame>

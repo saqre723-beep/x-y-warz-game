@@ -1,7 +1,7 @@
 {
   "name": "X Y Word Z",
   "short_name": "XY Word Z",
-  "description": "Offline pixel-art horde-survival roguelite set in ancient Petra, Jordan.",
+  "description": "Offline 2D cel-shaded cartoon horde-survival roguelite set in ancient Petra, Jordan.",
   "id": "./",
   "start_url": "./index.html",
   "scope": "./",

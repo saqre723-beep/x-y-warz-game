@@ -5,6 +5,7 @@
  */
 import type { Enemy, GameAPI, Projectile, SfxName, SpriteDef, WeaponBehavior, WeaponInstance, WeaponStats } from '../types';
 import { TAU, clamp, lerp, range } from '../util';
+import { INK, starPath } from '../art/cartoon';
 import { getSprite } from '../art/sprites';
 import { drawFlames, drawLightning, pixelRing } from '../art/draw';
 
@@ -47,29 +48,49 @@ function drawSlash(
   g: CanvasRenderingContext2D, pr: Projectile, side: number, width: number, height: number, color: string, edge: string,
 ) {
   const progress = pr.age / 0.2;
-  const reveal = Math.min(1, progress * 2.4);
+  const reveal = Math.min(1, progress * 2.6);
   const fade = progress > 0.5 ? 1 - (progress - 0.5) * 2 : 1;
-  const startX = pr.x - (side * width) / 2;
-  const steps = Math.ceil(width / 2);
-  const maxThick = Math.min(9, height * 0.3);
-  // Two layers: a bright crescent plus a faint trailing echo underneath.
-  for (const [lift, alpha, scale] of [[0.18, 0.35, 0.6], [0.5, 1, 1]] as const) {
-    g.globalAlpha = Math.max(0, fade) * alpha;
-    for (let i = 0; i <= steps * reveal; i++) {
-      const t = i / steps;
-      const x = Math.round(startX + side * t * width);
-      const arc = Math.sin(t * Math.PI);
-      const y = Math.round(pr.y - arc * height * lift + height * 0.18);
-      const thick = Math.max(1, Math.round(arc ** 0.7 * maxThick * scale * (0.35 + 0.65 * t)));
-      g.fillStyle = color;
-      g.fillRect(x, y, 2, thick);
-      if (scale === 1) {
-        g.fillStyle = edge;
-        g.fillRect(x, y - 1, 2, 2);
-      }
-    }
-  }
-  g.globalAlpha = 1;
+  const x0 = pr.x - (side * width) / 2;
+  const x1 = x0 + side * width * reveal;
+  const xm = (x0 + x1) / 2;
+  const baseY = pr.y + height * 0.22;
+  const peakY = pr.y - height * 0.55;
+  const thick = Math.min(9.5, height * 0.34);
+
+  g.save();
+  // Soft trailing echo arc
+  g.globalAlpha = Math.max(0, fade) * 0.35;
+  g.beginPath();
+  g.moveTo(x0, baseY + 2);
+  g.quadraticCurveTo(xm, peakY + thick * 0.9, x1, baseY + 2);
+  g.quadraticCurveTo(xm, peakY + thick * 1.45, x0, baseY + 2);
+  g.closePath();
+  g.fillStyle = color;
+  g.fill();
+
+  // Main sweeping cel-shaded crescent lash
+  g.globalAlpha = Math.max(0, fade);
+  g.beginPath();
+  g.moveTo(x0, baseY);
+  g.quadraticCurveTo(xm, peakY, x1, baseY - 1);
+  g.quadraticCurveTo(xm, peakY + thick * 1.1, x0, baseY);
+  g.closePath();
+  g.fillStyle = color;
+  g.fill();
+  g.strokeStyle = INK;
+  g.lineWidth = 1.15;
+  g.lineJoin = 'round';
+  g.stroke();
+
+  // Razor-bright upper highlight rim
+  g.beginPath();
+  g.moveTo(x0 + side * width * 0.08, baseY - 1);
+  g.quadraticCurveTo(xm, peakY + 1.1, x1, baseY - 1);
+  g.strokeStyle = edge;
+  g.lineWidth = 1.8;
+  g.lineCap = 'round';
+  g.stroke();
+  g.restore();
 }
 
 export function whip(o: { color: string; edge: string; lifesteal?: number; sweepBoth?: boolean }): WeaponBehavior {
@@ -165,22 +186,36 @@ export function orbit(o: { sprite: SpriteDef; glow: string; radius: number; perm
 
 /* ------------------------------------------------------------------ Bolts */
 
-/** Draws a bolt with a tapered streak of light behind it, so rapid fire reads as one beam. */
+/** Draws a bolt with a smooth tapered streak of starlight behind it, so rapid fire reads as a beam. */
 function drawBeamBolt(g: CanvasRenderingContext2D, pr: Projectile, color: string) {
   const v = Math.hypot(pr.vx, pr.vy) || 1;
   const dx = pr.vx / v;
   const dy = pr.vy / v;
-  const len = Math.min(26, pr.age * v);
-  g.fillStyle = color;
-  for (let i = len; i > 0; i -= 2) {
-    const k = 1 - i / 28;
-    const size = k > 0.55 ? 3 : 2;
-    g.globalAlpha = k;
-    g.fillRect(Math.round(pr.x - dx * i - size / 2), Math.round(pr.y - dy * i - size / 2), size, size);
-  }
+  const len = Math.min(30, pr.age * v);
+  const tx = pr.x - dx * len;
+  const ty = pr.y - dy * len;
+  g.save();
+  g.lineCap = 'round';
+  // Translucent outer beam ribbon
+  g.globalAlpha = 0.45;
+  g.strokeStyle = color;
+  g.lineWidth = 5;
+  g.beginPath();
+  g.moveTo(tx, ty);
+  g.lineTo(pr.x, pr.y);
+  g.stroke();
+  // Crisp bright center stream
+  g.globalAlpha = 0.92;
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(pr.x - dx * len * 0.7, pr.y - dy * len * 0.7);
+  g.lineTo(pr.x, pr.y);
+  g.stroke();
   g.globalAlpha = 1;
   const img = getSprite(pr.sprite!);
-  g.drawImage(img.frames[0], Math.round(pr.x - img.w / 2), Math.round(pr.y - img.h / 2));
+  g.drawImage(img.frames[0], pr.x - img.w / 2, pr.y - img.h / 2, img.w, img.h);
+  g.restore();
 }
 
 export function bolt(o: { sprite: SpriteDef; glow: string; homing?: number; spread?: number; beam?: string; sound?: SfxName }): WeaponBehavior {
@@ -304,14 +339,16 @@ export function spawnNova(
       pixelRing(g, pr.x, pr.y, pr.radius, o.color, 2);
       pixelRing(g, pr.x, pr.y, Math.max(2, pr.radius - 4), o.inner, 1, 3, a.time * 3);
       if (o.mist) {
-        // Curling incense puffs riding just inside the wave front.
+        // Soft curling cartoon mist puffs riding inside the frost ring.
         for (let i = 0; i < 14; i++) {
           const ang = (i / 14) * TAU + k * 1.4;
-          const r = pr.radius * (0.72 + 0.14 * Math.sin(i * 2.3 + k * 5));
-          const size = 3 + ((i * 7) % 4);
-          g.globalAlpha = (1 - k) * 0.5;
+          const r = pr.radius * (0.74 + 0.12 * Math.sin(i * 2.3 + k * 5));
+          const size = 2.5 + ((i * 7) % 3);
+          g.globalAlpha = (1 - k) * 0.45;
           g.fillStyle = i % 2 ? o.color : o.inner;
-          g.fillRect(Math.round(pr.x + Math.cos(ang) * r - size / 2), Math.round(pr.y + Math.sin(ang) * r - size / 2), size, size - 1);
+          g.beginPath();
+          g.arc(pr.x + Math.cos(ang) * r, pr.y + Math.sin(ang) * r, size, 0, TAU);
+          g.fill();
         }
       }
       g.globalAlpha = 1;
@@ -617,13 +654,18 @@ export function frostAura(o: { color: string; inner: string; radius: number }): 
         g.globalAlpha = 0.7;
         for (let i = 0; i < 10; i++) {
           const ang = (i / 10) * TAU - a.time * 1.3;
-          const cx = Math.round(pr.x + Math.cos(ang) * r * 0.8);
-          const cy = Math.round(pr.y + Math.sin(ang) * r * 0.8);
+          const cx = pr.x + Math.cos(ang) * r * 0.8;
+          const cy = pr.y + Math.sin(ang) * r * 0.8;
+          starPath(g, cx, cy, 4.2, 1.5, 4, a.time * 2 + i);
           g.fillStyle = o.color;
-          g.fillRect(cx - 1, cy - 3, 2, 6);
-          g.fillRect(cx - 3, cy - 1, 6, 2);
+          g.fill();
+          g.strokeStyle = INK;
+          g.lineWidth = 0.7;
+          g.stroke();
           g.fillStyle = '#ffffff';
-          g.fillRect(cx - 1, cy - 1, 2, 2);
+          g.beginPath();
+          g.arc(cx, cy, 1.1, 0, TAU);
+          g.fill();
         }
         g.globalAlpha = 1;
       },
@@ -639,7 +681,8 @@ export function frostAura(o: { color: string; inner: string; radius: number }): 
       w.state.tick = s.hitDelay || 0.35;
       for (const e of api.inRadius(api.player.x, api.player.y, radius)) {
         const c = critRoll(api, s);
-        api.slow(e, 0.4, 0.7);
+        e.slowTime = 0.7;
+        e.slowFactor = 0.4;
         if (!e.boss && api.rand() < 0.08) e.freeze = Math.max(e.freeze, 1);
         api.damage(e, c.amount, { weapon: w, crit: c.crit, quiet: true });
       }

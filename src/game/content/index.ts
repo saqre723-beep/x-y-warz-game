@@ -3,7 +3,7 @@
  * to any array in `content/` is all it takes. `validateContent` warns about broken id references.
  */
 import type { AbilityDef, CharacterDef, EnemyDef, EvolutionDef, PassiveDef, PickupDef, PowerUpDef, PropDef, RunAbilityDef, StageDef, WeaponDef } from '../types';
-import { ABILITIES } from './abilities';
+import { ABILITIES, ICON_DASH, ICON_OVERDRIVE } from './abilities';
 import { CHARACTERS } from './characters';
 import { ENEMIES } from './enemies';
 import { EVOLUTIONS } from './evolutions';
@@ -16,7 +16,10 @@ import { SHEMAGH_STYLES } from './shemagh';
 import { STAGES } from './stages';
 import { WEAPONS } from './weapons';
 
-export { ABILITIES, RUN_ABILITIES, CHARACTERS, CORE_PICKUPS, ENEMIES, EVOLUTIONS, PASSIVES, PICKUPS, POWERUPS, PROPS, STAGES, WEAPONS };
+export {
+  ABILITIES, CHARACTERS, CORE_PICKUPS, ENEMIES, EVOLUTIONS, ICON_DASH, ICON_OVERDRIVE,
+  PASSIVES, PICKUPS, POWERUPS, PROPS, RUN_ABILITIES, STAGES, WEAPONS,
+};
 
 for (const evo of EVOLUTIONS) evo.weapon.evolved = true;
 
@@ -26,15 +29,14 @@ const byId = <T extends { id: string }>(list: T[]) => new Map(list.map((x) => [x
 
 export const WEAPON_MAP = byId<WeaponDef>(ALL_WEAPONS);
 export const PASSIVE_MAP = byId<PassiveDef>(PASSIVES);
+export const ABILITY_MAP = byId<AbilityDef>(ABILITIES);
+export const RUN_ABILITY_MAP = byId<RunAbilityDef>(RUN_ABILITIES);
 export const CHARACTER_MAP = byId<CharacterDef>(CHARACTERS);
 export const ENEMY_MAP = byId<EnemyDef>(ENEMIES);
 export const STAGE_MAP = byId<StageDef>(STAGES);
 export const POWERUP_MAP = byId<PowerUpDef>(POWERUPS);
 export const PICKUP_MAP = byId<PickupDef>(PICKUPS);
 export const PROP_MAP = byId<PropDef>(PROPS);
-
-export const ABILITY_MAP = byId<AbilityDef>(ABILITIES);
-export const RUN_ABILITY_MAP = byId<RunAbilityDef>(RUN_ABILITIES);
 
 export const evolutionFor = (weaponId: string): EvolutionDef | undefined => EVOLUTIONS.find((e) => e.base === weaponId);
 
@@ -49,7 +51,7 @@ export function validateContent(): void {
   }
   for (const c of CHARACTERS) {
     need(WEAPON_MAP, c.weapon, `character ${c.id}`);
-    need(ABILITY_MAP, c.special, `character ${c.id} special`);
+    need(ABILITY_MAP, c.ability, `character ${c.id}`);
     if (!SHEMAGH_STYLES[c.shemagh.style]) problems.push(`character ${c.id}: unknown shemagh style "${c.shemagh.style}"`);
   }
   for (const [role, id] of Object.entries(CORE_PICKUPS)) need(PICKUP_MAP, id, `CORE_PICKUPS.${role}`);

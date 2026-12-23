@@ -2,13 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
-import { loadPixelFont } from './game/art/pixelFont';
-import { installUiFrames } from './game/art/uiFrames';
 import { validateContent } from './game/content';
 
-installUiFrames();
 validateContent();
-void loadPixelFont();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ALL_WEAPONS, CORE_PICKUPS, PASSIVES, PASSIVE_MAP, PICKUP_MAP, RUN_ABILITY_MAP, WEAPON_MAP } from '../../game/content';
+import { ALL_WEAPONS, CORE_PICKUPS, PASSIVES, PASSIVE_MAP, PICKUP_MAP, RUN_ABILITIES, RUN_ABILITY_MAP, WEAPON_MAP } from '../../game/content';
 import { audio } from '../../game/audio/audio';
 import type { ChestReward, Modal, SpriteDef } from '../../game/types';
 import { cn } from '../../utils/cn';
@@ -10,12 +10,18 @@ const rewardIcon = (r: ChestReward): SpriteDef =>
     ? (PICKUP_MAP.get(CORE_PICKUPS.gold)!.spriteFor?.(50) ?? PICKUP_MAP.get(CORE_PICKUPS.gold)!.sprite)
     : r.kind === 'passive'
       ? PASSIVE_MAP.get(r.id!)!.icon
-      : r.kind === 'ability'
+      : r.kind === 'runAbility'
         ? RUN_ABILITY_MAP.get(r.id!)!.icon
         : WEAPON_MAP.get(r.id!)!.icon;
 
 const rewardName = (r: ChestReward) =>
-  r.kind === 'gold' ? 'Gold' : r.kind === 'passive' ? PASSIVE_MAP.get(r.id!)!.name : r.kind === 'ability' ? RUN_ABILITY_MAP.get(r.id!)!.name : WEAPON_MAP.get(r.id!)!.name;
+  r.kind === 'gold'
+    ? 'Gold'
+    : r.kind === 'passive'
+      ? PASSIVE_MAP.get(r.id!)!.name
+      : r.kind === 'runAbility'
+        ? RUN_ABILITY_MAP.get(r.id!)!.name
+        : WEAPON_MAP.get(r.id!)!.name;
 
 function Confetti() {
   const bits = useMemo(
@@ -45,7 +51,10 @@ export default function ChestModal({
   const [stopped, setStopped] = useState(0);
   const [tick, setTick] = useState(0);
   const evolved = rewards.some((r) => r.kind === 'evolution');
-  const reelIcons = useMemo(() => [...ALL_WEAPONS.map((w) => w.icon), ...PASSIVES.map((p) => p.icon)], []);
+  const reelIcons = useMemo(
+    () => [...ALL_WEAPONS.map((w) => w.icon), ...PASSIVES.map((p) => p.icon), ...RUN_ABILITIES.map((r) => r.icon)],
+    [],
+  );
 
   useEffect(() => {
     if (phase !== 'open') return;
@@ -105,7 +114,7 @@ export default function ChestModal({
           {phase === 'reveal' && evolved ? '★ WEAPON EVOLUTION! ★' : rewards.length >= 5 ? '★ JACKPOT CHEST ★' : 'NABATAEAN CHEST'}
         </h2>
         <div className={cn('chest-rays', phase === 'open' && 'chest-shake')}>
-          <PixelSprite def={PICKUP_MAP.get(CORE_PICKUPS.chest)!.sprite} scale={5} />
+          <PixelSprite def={PICKUP_MAP.get(CORE_PICKUPS.chest)!.sprite} scale={3.6} />
         </div>
         <div className="flex flex-wrap justify-center gap-2">
           {rewards.map((r, i) => {
@@ -115,13 +124,13 @@ export default function ChestModal({
             return (
               <div
                 key={i}
-                className={cn('px-card flex w-[92px] flex-col items-center gap-1 p-1.5 text-center', done && 'px-card-hi pop-in', isEvo && 'px-card-evo')}
+                className={cn('px-card flex w-[96px] flex-col items-center gap-1 p-2 text-center', done && 'px-card-hi pop-in', isEvo && 'px-card-evo')}
               >
-                <div className="flex h-12 items-center">
-                  <PixelSprite def={icon} scale={3} />
+                <div className="flex h-11 items-center">
+                  <PixelSprite def={icon} scale={2.4} />
                 </div>
-                <span className="min-h-[26px] text-[10px] leading-tight">{done ? rewardName(r) : '???'}</span>
-                <span className={cn('text-[10px]', isEvo ? 'rainbow-text' : 'text-[#ffd34d]')}>
+                <span className="min-h-[26px] text-[11px] font-bold leading-tight">{done ? rewardName(r) : '???'}</span>
+                <span className={cn('text-[11px] font-black', isEvo ? 'rainbow-text' : 'text-[#ffd34d]')}>
                   {!done ? '—' : isEvo ? 'EVOLVED!' : r.kind === 'gold' ? `+${r.amount}` : `LV ${r.level}`}
                 </span>
               </div>

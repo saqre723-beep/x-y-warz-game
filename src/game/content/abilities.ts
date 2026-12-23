@@ -1,453 +1,656 @@
 /**
- * Hero special abilities, plus the settings for the universal Dash and Petra Overdrive.
- * Each hero points at one entry through `special` in characters.ts. An ability only talks to the
- * engine through GameAPI, so adding one never needs engine changes.
+ * Active Hero Special Abilities (triggered by Q / Space, the mobile Special button, or Auto-Cast).
+ * Add a new entry here and set `ability: '<id>'` on any character in characters.ts.
  */
-import type { AbilityDef, Enemy, GameAPI, SpriteDef, StatMods } from '../types';
-import { TAU, range } from '../util';
+import type { AbilityDef, Enemy, GameAPI } from '../types';
+import { INK, celEllipse, celRoundRect, flameTongue, inkFill, starPath, vSprite } from '../art/cartoon';
 import { drawFlames, drawLightning, pixelRing } from '../art/draw';
-import {
-  AB_BLINK, AB_BULWARK, AB_DASH, AB_INFERNO, AB_OVERDRIVE, AB_SCAN, AB_SLAM, AB_STARS, AB_TEMPEST, AB_VOLLEY, AB_VORTEX, AB_WARCRY,
-  P_BOLT, P_CRESCENT, P_GIANT_CRESCENT,
-} from './art';
-import { lightningFx, ringFx } from './behaviors';
+import { TAU, range } from '../util';
+import { P_FLASK, P_STAR } from './art';
 
-/** Universal dodge available to every hero. */
-export const DASH = { cooldown: 4, distance: 58, seconds: 0.15, invulnerable: 0.3, icon: AB_DASH };
+/** Shared cartoon icons for the universal Dash and Petra Overdrive HUD buttons. */
+export const ICON_DASH = vSprite(16, 16, (g) => {
+  // Sleek wind-streaked cyan arrow
+  g.strokeStyle = '#ffd34d';
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.moveTo(1.5, 5.2);
+  g.lineTo(5.6, 5.2);
+  g.moveTo(2.4, 10.8);
+  g.lineTo(6.2, 10.8);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(14.5, 8);
+  g.lineTo(8.2, 2.6);
+  g.lineTo(8.2, 5.6);
+  g.lineTo(3.4, 5.6);
+  g.lineTo(3.4, 10.4);
+  g.lineTo(8.2, 10.4);
+  g.lineTo(8.2, 13.4);
+  g.closePath();
+  inkFill(g, '#5ff6ff', 1.15);
+  g.fillStyle = '#ffffff';
+  g.fillRect(4.5, 6.8, 6.0, 1.4);
+});
 
-/** Petra Overdrive (نخوة البتراء): the ultimate gauge. Charge values are fractions of a full gauge. */
-export const OVERDRIVE: {
-  name: string; nameAr: string; icon: SpriteDef; seconds: number; mods: StatMods; tempo: number;
-  charge: { kill: number; elite: number; boss: number; gem: number };
-  minRefill: number;
-} = {
-  name: 'Petra Overdrive',
-  nameAr: 'نخوة البتراء',
-  icon: AB_OVERDRIVE,
-  seconds: 6,
-  mods: { attackSpeed: 0.6, moveSpeed: 0.25, magnet: 0.2 },
-  tempo: 1.3,
-  charge: { kill: 1 / 90, elite: 0.12, boss: 0.3, gem: 1 / 320 },
-  /** Fastest possible refill in seconds, so late hordes can't keep it on permanently. */
-  minRefill: 32,
-};
+export const ICON_OVERDRIVE = vSprite(16, 16, (g) => {
+  // Radiant golden Petra Overdrive sun-flame crown
+  starPath(g, 8, 8.2, 6.8, 3.6, 8, 0);
+  inkFill(g, '#ffd34d', 1.05);
+  flameTongue(g, 8, 12.2, 5.2, 8.2, '#ff456a', '#fff8c8', 0, 0.9);
+  celEllipse(g, 8, 9.2, 2.0, 2.0, '#ffffff', '#ffd34d', '#ffffff', 0, INK);
+});
 
-/** Scales an ability's base damage with the hero's level and damage bonus. */
-export const abilityPower = (api: GameAPI, base: number) => base * (1 + api.stats.might) * (1 + 0.06 * Math.min(80, api.level));
-
-/** Two expanding pixel rings with a soft colored disc. */
-export function shockwave(api: GameAPI, x: number, y: number, radius: number, color: string, inner: string, life = 0.45) {
-  api.effect({
-    life,
-    ground: true,
-    draw: (g, t) => {
-      const k = 1 - (1 - t) ** 2;
-      g.globalAlpha = (1 - t) * 0.35;
-      g.fillStyle = inner;
-      g.beginPath();
-      g.arc(Math.round(x), Math.round(y), radius * k, 0, TAU);
-      g.fill();
-      g.globalAlpha = 1 - t * 0.7;
-      pixelRing(g, x, y, radius * k, color, 3);
-      pixelRing(g, x, y, radius * k * 0.8, inner, 2, 3, t * 2);
-    },
-  });
-}
-
-/** Jagged cracks radiating from a point, fading over a few seconds. */
-function crackedEarth(api: GameAPI, x: number, y: number, radius: number) {
-  const dots: [number, number, number][] = [];
-  for (let i = 0; i < 11; i++) {
-    let a = (i / 11) * TAU + range(-0.15, 0.15);
-    let px = x;
-    let py = y;
-    const len = radius * range(0.65, 1);
-    for (let d = 0; d < len; d += 2) {
-      a += range(-0.24, 0.24);
-      px += Math.cos(a) * 2;
-      py += Math.sin(a) * 1.7;
-      dots.push([Math.round(px), Math.round(py), d < len * 0.35 ? 3 : d < len * 0.7 ? 2 : 1]);
-    }
-  }
-  api.effect({
-    life: 2.6,
-    ground: true,
-    draw: (g, t) => {
-      g.globalAlpha = Math.min(1, (1 - t) * 2);
-      g.fillStyle = '#16060f';
-      for (const [cx, cy, s] of dots) g.fillRect(cx, cy, s, s);
-      if (t < 0.35) {
-        g.globalAlpha = 1 - t / 0.35;
-        g.fillStyle = '#ffb04a';
-        for (const [cx, cy, s] of dots) if (s > 1) g.fillRect(cx, cy, 1, 1);
-      }
-    },
-  });
-}
-
-/** Crescents flying outward in a full circle. */
-function crescentBurst(api: GameAPI, count: number, damage: number, big: boolean) {
-  const p = api.player;
-  const area = 1 + api.stats.area;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * TAU;
-    api.spawn({
-      x: p.x, y: p.y, vx: Math.cos(a) * 190, vy: Math.sin(a) * 190,
-      radius: 9 * area, damage, knockback: 90, pierce: Infinity, life: 0.75 * (1 + api.stats.duration),
-      spin: 14, sprite: big ? P_GIANT_CRESCENT : P_CRESCENT, scale: 1.4 * area, glow: '#8ff0ff',
-      critChance: 0.1 + api.stats.crit,
-    });
-  }
-}
+const nearEnemy = (api: GameAPI, r = 135) => api.inRadius(api.player.x, api.player.y, r).length > 0;
 
 export const ABILITIES: AbilityDef[] = [
   {
     id: 'hanbala_warcry',
     name: "Hanbala's Warcry",
     nameAr: 'فزعة حنبلة',
-    description: 'A fiery roar hurls foes back and breaks shields. Then 4.5s of fury: +45% attack speed, +25% damage.',
-    icon: AB_WARCRY,
-    color: '#ff8a2a',
+    description: 'Fiery radial shockwave knocks back foes & breaks shields, granting 4.5s Fury (+45% attack speed, +25% damage).',
+    color: '#ff5a2a',
     cooldown: 12,
-    auto: { range: 90, min: 6 },
+    icon: vSprite(16, 16, (g) => {
+      starPath(g, 8, 8, 6.8, 3.4, 8, 0);
+      inkFill(g, '#ff4a2a', 1.1);
+      starPath(g, 8, 8, 4.6, 2.2, 8, Math.PI / 8);
+      inkFill(g, '#ffd34d', 0.7);
+      celEllipse(g, 8, 8, 2.2, 2.2, '#ffffff', '#ffe066', '#ffffff', 0, INK);
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 110),
     activate(api) {
-      const { x, y } = api.player;
-      const r = 98 * (1 + api.stats.area);
+      const p = api.player;
+      const area = 1 + api.stats.area * 0.5;
+      const r = 95 * area;
+      const dmg = 38 * (1 + api.stats.might);
       api.sfx('warcry');
       api.shake(6);
-      api.flash('#ff6a1a', 0.4);
-      shockwave(api, x, y, r, '#ffd06a', '#ff5a1a');
-      api.particles(x, y, '#ff9a2a', 40, 170);
-      for (const e of api.inRadius(x, y, r)) {
-        api.breakGuard(e, 5);
-        api.damage(e, abilityPower(api, 20), { knockback: 420, quiet: true });
+      api.flash('#ff6a2a', 0.28);
+      api.particles(p.x, p.y, '#ff8a2a', 26, 120);
+      api.addBuff('fury', 4.5, { attackSpeed: 0.45, might: 0.25 }, '#ff5a2a');
+      api.callout(p.x, p.y - 16, 'FURY!', 'gold');
+
+      let broke = false;
+      for (const e of api.inRadius(p.x, p.y, r)) {
+        e.shattered = Math.max(e.shattered, 6);
+        if ((e.elite || e.boss || (e.def.knockResist ?? 0) > 0.4) && !broke) {
+          broke = true;
+          api.callout(e.x, e.y - e.radius - 8, 'BREAK!', 'gold');
+        }
+        api.damage(e, dmg, { knockback: 260, crit: true });
       }
-      api.addBuff('fury', 4.5, { attackSpeed: 0.45, might: 0.25 }, '#ff9a2a');
+      const sx = p.x;
+      const sy = p.y;
+      api.effect({
+        life: 0.42,
+        draw(g, t) {
+          g.globalAlpha = 1 - t;
+          pixelRing(g, sx, sy, 12 + r * t, '#ffe66a', 3);
+          pixelRing(g, sx, sy, 6 + r * t * 0.82, '#ff3b3b', 2, 2, t * 2);
+        },
+      });
     },
   },
   {
-    id: 'imperial_slam',
+    id: 'napoleon_slam',
     name: 'Imperial Ground Slam',
     nameAr: 'دقّة نابليون الأرضية',
-    description: 'Leaps and cracks the earth: deletes nearby shots, launches foes and stuns survivors for 2.5s.',
-    icon: AB_SLAM,
-    color: '#ffce54',
+    description: 'Leaps and slams the sandstone, clearing enemy projectiles, launching foes outward, and stunning them for 2.5s.',
+    color: '#ffbe4a',
     cooldown: 14,
-    auto: { range: 100, min: 8 },
+    icon: vSprite(16, 16, (g) => {
+      // Shockwave floor ring + slamming golden fist/meteor
+      celEllipse(g, 8, 12.2, 6.2, 2.4, '#e07a30', '#6a2a1e', '#ffd34d', 1.0, INK);
+      celRoundRect(g, 4.8, 2.0, 6.4, 6.0, 1.8, '#ffd34d', '#a86414', '#ffffff', 1.1, INK);
+      g.strokeStyle = '#ff9a3a';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(8, 8.2);
+      g.lineTo(8, 12.0);
+      g.stroke();
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 120),
     activate(api) {
-      api.hop(0.45, 30);
-      api.guard(0.75);
       api.sfx('throw');
-      api.after(0.45, () => {
-        const { x, y } = api.player;
-        const r = 120 * (1 + api.stats.area);
+      api.setInvuln(0.55);
+      api.leap(0.32, 24);
+      api.after(0.32, () => {
+        const p = api.player;
+        const area = 1 + api.stats.area * 0.5;
+        const r = 120 * area;
+        const dmg = 68 * (1 + api.stats.might);
         api.sfx('slam');
-        api.shake(12);
-        api.flash('#ffe0a0', 0.45);
-        crackedEarth(api, x, y, r);
-        shockwave(api, x, y, r, '#ffe9b0', '#c8703a', 0.55);
-        api.particles(x, y + 8, '#d08a5a', 60, 200);
-        api.clearShotsNear(x, y, r);
-        for (const e of api.inRadius(x, y, r)) {
-          api.damage(e, abilityPower(api, 46), { knockback: 480, quiet: true });
-          api.stun(e, 2.5);
+        api.shake(9);
+        api.flash('#ffd08a', 0.35);
+        api.particles(p.x, p.y, '#e89a5a', 38, 130);
+        const cleared = api.clearEnemyShotsIn(p.x, p.y, r * 1.25);
+        if (cleared > 0) api.callout(p.x, p.y - 20, 'SMASH!', 'gold');
+
+        for (const e of api.inRadius(p.x, p.y, r)) {
+          api.damage(e, dmg, { knockback: 290, crit: true });
+          if (e.active) e.freeze = Math.max(e.freeze, e.boss ? 0.9 : 2.5);
         }
+        const sx = p.x;
+        const sy = p.y;
+        // Smooth cracked sandstone fissures & glowing crater shockwave
+        api.effect({
+          life: 1.8,
+          ground: true,
+          draw(g, t) {
+            const fade = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+            g.save();
+            g.globalAlpha = fade * 0.88;
+            g.lineCap = 'round';
+            g.lineJoin = 'round';
+            for (let i = 0; i < 8; i++) {
+              const a = (i / 8) * TAU + 0.25;
+              const len = r * 0.88 * Math.min(1, t * 7);
+              g.beginPath();
+              g.moveTo(sx + Math.cos(a) * 6, sy + Math.sin(a) * 6);
+              for (let d = 14; d < len; d += 12) {
+                const j = Math.sin(d * 0.3 + i * 3) * 4.5;
+                g.lineTo(sx + Math.cos(a) * d - Math.sin(a) * j, sy + Math.sin(a) * d + Math.cos(a) * j);
+              }
+              g.strokeStyle = '#180610';
+              g.lineWidth = 3.2;
+              g.stroke();
+              g.strokeStyle = t < 0.32 ? '#ffce54' : '#a84a34';
+              g.lineWidth = 1.4;
+              g.stroke();
+            }
+            g.restore();
+          },
+        });
+        api.effect({
+          life: 0.45,
+          draw(g, t) {
+            g.globalAlpha = 1 - t;
+            pixelRing(g, sx, sy, 14 + r * t, '#ffd34d', 3);
+            pixelRing(g, sx, sy, 8 + r * t * 0.78, '#ff7a2a', 2);
+          },
+        });
       });
     },
   },
   {
-    id: 'phantom_blink',
+    id: 'huthayfa_blink',
     name: 'Phantom Blink Dash',
     nameAr: 'ومضة حذيفة',
-    description: 'Five invincible dashes chained through the swarm. The trail cuts foes and drags in gems. Refreshes Dash.',
-    icon: AB_BLINK,
-    color: '#4fe6ff',
+    description: 'Chains 3 blazing invincible lightning dashes through swarms, damaging foes crossed and vacuuming nearby XP gems.',
+    color: '#5ff2ff',
     cooldown: 6,
-    auto: { range: 110, min: 4 },
+    icon: vSprite(16, 16, (g) => {
+      // Blazing triple lightning blink bolt
+      g.beginPath();
+      g.moveTo(11.6, 1.4);
+      g.lineTo(4.0, 7.6);
+      g.lineTo(8.4, 7.6);
+      g.lineTo(4.4, 14.6);
+      g.lineTo(12.6, 8.0);
+      g.lineTo(8.2, 8.0);
+      g.closePath();
+      inkFill(g, '#4ef4ff', 1.1);
+      g.strokeStyle = '#ffe95a';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(2.0, 4.4);
+      g.lineTo(5.6, 4.4);
+      g.moveTo(10.6, 12.2);
+      g.lineTo(14.4, 12.2);
+      g.stroke();
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 145),
     activate(api) {
-      const hops = 5;
-      const step = 0.13;
-      const seen = new Set<number>();
-      api.resetDash();
-      api.guard(hops * step + 0.35);
-      for (let i = 0; i < hops; i++) {
-        api.after(i * step, () => {
-          const p = api.player;
-          let dx = p.dirX;
-          let dy = p.dirY;
-          // First hop follows the stick; the rest leap through whoever has not been cut yet.
-          const target = i > 0 ? api.nearest(p.x, p.y, 24, 170).find((e) => !seen.has(e.uid) && Math.hypot(e.x - p.x, e.y - p.y) > 24) : undefined;
-          if (target) {
-            dx = target.x - p.x;
-            dy = target.y - p.y;
-          }
-          const from = { x: p.x, y: p.y };
-          api.sfx('blink', i * 2);
-          api.dash(dx, dy, 64, step - 0.02);
-          api.during(step, () => {
-            for (const e of api.inRadius(api.player.x, api.player.y, 25)) {
-              if (seen.has(e.uid)) continue;
-              seen.add(e.uid);
-              api.damage(e, abilityPower(api, 22), { knockback: 60, crit: api.rand() < 0.2 + api.stats.crit });
+      api.setInvuln(0.75);
+      const dmg = 30 * (1 + api.stats.might);
+      const visited = new Set<number>();
+
+      const stepDash = (hop: number) => {
+        const p = api.player;
+        const ox = p.x;
+        const oy = p.y;
+        // Prefer chaining through nearby unvisited foes; otherwise streak in movement direction.
+        const foes = api.nearest(ox, oy, 8, 130).filter((e) => !visited.has(e.uid));
+        let dx = p.dirX;
+        let dy = p.dirY;
+        if (foes.length) {
+          const target = foes[0];
+          visited.add(target.uid);
+          const tx = target.x - ox;
+          const ty = target.y - oy;
+          const d = Math.hypot(tx, ty) || 1;
+          dx = tx / d;
+          dy = ty / d;
+        } else if (hop > 0) {
+          const a = Math.atan2(dy, dx) + (hop % 2 ? 0.55 : -0.55);
+          dx = Math.cos(a);
+          dy = Math.sin(a);
+        }
+        api.sfx('blink', hop * 3);
+        api.dashMove(dx, dy, 380, 0.13, '#5ff2ff');
+        api.particles(ox, oy, '#5ff2ff', 8, 70);
+        api.vacuumRadius(ox, oy, 95);
+
+        api.after(0.11, () => {
+          const nx = api.player.x;
+          const ny = api.player.y;
+          api.vacuumRadius(nx, ny, 105);
+          const seed = Math.floor(api.rand() * 1e9);
+          api.effect({
+            life: 0.24,
+            draw(g, t) {
+              g.globalAlpha = 1 - t;
+              drawLightning(g, ox, oy, nx, ny, '#5ff2ff', seed, 3);
+              pixelRing(g, nx, ny, 6 + 20 * t, '#ffe95a', 2);
+            },
+          });
+          // Damage enemies along the dash segment + arrival burst
+          const mx = (ox + nx) / 2;
+          const my = (oy + ny) / 2;
+          const halfLen = Math.hypot(nx - ox, ny - oy) / 2 + 24;
+          for (const e of api.inRadius(mx, my, halfLen)) {
+            const segX = nx - ox;
+            const segY = ny - oy;
+            const len2 = segX * segX + segY * segY || 1;
+            const proj = Math.max(0, Math.min(1, ((e.x - ox) * segX + (e.y - oy) * segY) / len2));
+            const cx = ox + segX * proj;
+            const cy = oy + segY * proj;
+            if (Math.hypot(e.x - cx, e.y - cy) <= e.radius + 20) {
+              api.damage(e, dmg, { knockback: 90, crit: hop === 2 });
             }
-          });
-          api.after(step - 0.01, () => {
-            const to = { x: api.player.x, y: api.player.y };
-            const seed = Math.floor(api.rand() * 1e9);
-            api.pullGems(to.x, to.y, 90);
-            api.particles((from.x + to.x) / 2, (from.y + to.y) / 2, '#e8c698', 10, 70);
-            api.effect({
-              life: 0.5,
-              ground: true,
-              draw: (g, t) => {
-                g.globalAlpha = 1 - t;
-                drawLightning(g, from.x, from.y + 6, to.x, to.y + 6, '#4fe6ff', seed + Math.floor(t * 4), 5);
-              },
-            });
-          });
+          }
         });
+      };
+
+      stepDash(0);
+      api.after(0.15, () => stepDash(1));
+      api.after(0.3, () => stepDash(2));
+    },
+  },
+  {
+    id: 'abd_scan',
+    name: 'Tactical Scan',
+    nameAr: 'المسح التكتيكي',
+    description: 'Glasses flash, sending a cyan radar wave that slows foes & enemy shots by 60% for 4s and marks Weak Points (1.75x damage).',
+    color: '#3ef2ff',
+    cooldown: 15,
+    icon: vSprite(16, 16, (g) => {
+      // Gleaming rectangular glasses framed by cyan radar lock ring
+      g.strokeStyle = '#3ef2ff';
+      g.lineWidth = 1.25;
+      g.beginPath();
+      g.arc(8, 8, 6.6, 0, TAU);
+      g.stroke();
+      celRoundRect(g, 2.0, 5.6, 5.4, 4.6, 1.0, '#2a6a8c', '#12283a', '#ffffff', 1.1, '#12101a');
+      celRoundRect(g, 8.6, 5.6, 5.4, 4.6, 1.0, '#2a6a8c', '#12283a', '#ffffff', 1.1, '#12101a');
+      g.strokeStyle = '#12101a';
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(7.4, 7.6);
+      g.lineTo(8.6, 7.6);
+      g.stroke();
+      starPath(g, 11.8, 6.6, 2.4, 0.7, 4, 0);
+      g.fillStyle = '#ffffff';
+      g.fill();
+    }),
+    shouldAutoCast: (api) => api.randomVisible(1).length > 0,
+    activate(api) {
+      const p = api.player;
+      api.sfx('scan');
+      api.glintGlasses(1.0);
+      api.flash('#3ef2ff', 0.2);
+      api.slowEnemyShots(4.2, 0.4);
+      api.callout(p.x, p.y - 18, 'LOCK ON!', 'cyan');
+
+      const sx = p.x;
+      const sy = p.y;
+      const maxR = Math.hypot(api.view.w, api.view.h) * 0.65;
+      // Glasses star-glint + expanding cyan radar ring
+      api.effect({
+        life: 0.55,
+        draw(g, t) {
+          g.globalAlpha = 1 - t;
+          const r = 10 + maxR * t;
+          pixelRing(g, sx, sy, r, '#3ef2ff', 2);
+          pixelRing(g, sx, sy, Math.max(4, r - 8), '#9ffcff', 1, 3, t * 4);
+          if (t < 0.5) {
+            const k = 1 - t * 2;
+            starPath(g, api.player.x + api.player.facing * 2, api.player.y - 5, 16 * k, 2.2 * k, 4, 0);
+            g.fillStyle = '#ffffff';
+            g.fill();
+          }
+        },
+      });
+
+      for (const e of api.inRadius(sx, sy, maxR)) {
+        e.slowTime = Math.max(e.slowTime, 4.2);
+        e.slowFactor = Math.min(e.slowFactor, 0.4);
+        e.marked = Math.max(e.marked, 5.5);
       }
     },
   },
   {
-    id: 'tactical_scan',
-    name: 'Tactical Scan',
-    nameAr: 'المسح التكتيكي',
-    description: 'A radar ring slows foes and their shots by 60% for 4s and marks weak points: marked foes take 1.75× damage.',
-    icon: AB_SCAN,
-    color: '#3ef2ff',
-    cooldown: 15,
-    auto: { range: 170, min: 10 },
-    activate(api) {
-      const { x, y } = api.player;
-      const reach = Math.hypot(api.view.w, api.view.h) / 2 + 20;
-      const sweep = 0.55;
-      const total = 4;
-      const done = new Set<number>();
-      api.sfx('scan');
-      api.gleam(1);
-      api.flash('#8ff6ff', 0.3);
-      api.slowShots(0.4, total);
-      // The ring marks whatever it passes, then keeps catching newcomers until the scan ends.
-      api.during(total, (_dt, k) => {
-        const t = k * total;
-        const r = Math.min(1, t / sweep) * reach;
-        const list = t < sweep + 0.1 || Math.floor(t * 5) !== Math.floor((t - _dt) * 5) ? api.inRadius(api.player.x, api.player.y, r) : [];
-        for (const e of list) {
-          if (done.has(e.uid)) continue;
-          done.add(e.uid);
-          api.slow(e, 0.4, total - t);
-          api.mark(e, 1.75, total - t);
-        }
-      });
-      api.effect({
-        life: sweep,
-        draw: (g, t) => {
-          g.globalAlpha = 1 - t * 0.5;
-          pixelRing(g, x, y, reach * t, '#3ef2ff', 2);
-          pixelRing(g, x, y, Math.max(2, reach * t - 7), '#bffbff', 1, 4, t * 3);
-          g.globalAlpha = (1 - t) * 0.5;
-          g.fillStyle = '#3ef2ff';
-          g.fillRect(Math.round(x - reach * t), Math.round(y), Math.round(reach * t * 2), 1);
-          g.fillRect(Math.round(x), Math.round(y - reach * t), 1, Math.round(reach * t * 2));
-        },
-      });
-    },
-  },
-  {
-    id: 'wind_vortex',
+    id: 'alawe_vortex',
     name: 'Wind Blade Vortex',
     nameAr: 'إعصار النصال',
-    description: 'Spins into a cyclone that drags foes in while he is untouchable, then bursts into huge crescents.',
-    icon: AB_VORTEX,
-    color: '#8ff0ff',
+    description: 'Spins with swirling wind blades that pull nearby foes inward before slicing them with a huge expanding crescent burst.',
+    color: '#4ef4ff',
     cooldown: 13,
-    auto: { range: 110, min: 7 },
+    icon: vSprite(16, 16, (g) => {
+      // Swirling wind blade cyclone
+      for (let i = 0; i < 3; i++) {
+        g.save();
+        g.translate(8, 8);
+        g.rotate((i * TAU) / 3);
+        g.beginPath();
+        g.arc(0, 0, 5.8, -0.2, 1.5);
+        g.strokeStyle = INK;
+        g.lineWidth = 3.2;
+        g.stroke();
+        g.strokeStyle = i === 0 ? '#ff55dd' : '#3ef2ff';
+        g.lineWidth = 1.8;
+        g.stroke();
+        g.restore();
+      }
+      celEllipse(g, 8, 8, 2.4, 2.4, '#ffffff', '#7fe9ff', '#ffffff', 0.85, INK);
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 125),
     activate(api) {
-      const seconds = 1.5;
-      const r = 118 * (1 + api.stats.area);
-      let tick = 0;
-      let ghost = 0;
+      const area = 1 + api.stats.area * 0.5;
+      const pullR = 115 * area;
+      const burstR = 130 * area;
+      const tickDmg = 13 * (1 + api.stats.might);
+      const burstDmg = 62 * (1 + api.stats.might);
+
       api.sfx('vortex');
-      api.spinHero(seconds);
-      api.guard(seconds + 0.7);
-      api.during(seconds, (dt) => {
-        const p = api.player;
-        tick -= dt;
-        ghost -= dt;
-        const hit = tick <= 0;
-        if (hit) tick = 0.2;
-        if (ghost <= 0) {
-          ghost = 0.07;
-          api.afterimage(api.rand() < 0.5 ? '#3ef2ff' : '#ff45d8');
-        }
-        for (const e of api.inRadius(p.x, p.y, r)) {
-          const d = Math.hypot(p.x - e.x, p.y - e.y) || 1;
-          if (!e.boss) {
-            // Inward pull with a sideways swirl, easing off near the center.
-            const pull = d > 26 ? 1150 : 0;
-            e.kx += (((p.x - e.x) / d) * pull - ((p.y - e.y) / d) * 420) * dt;
-            e.ky += (((p.y - e.y) / d) * pull + ((p.x - e.x) / d) * 420) * dt;
-          }
-          if (hit) api.damage(e, abilityPower(api, 5), { quiet: true, noNumber: true });
-        }
-      });
-      api.effect({
-        life: seconds,
-        draw: (g, t) => {
-          const p = api.player;
-          const fade = Math.min(1, t * 6, (1 - t) * 6);
-          for (let arm = 0; arm < 3; arm++) {
-            for (let i = 0; i < 26; i++) {
-              const k = i / 26;
-              const a = t * 22 + (arm / 3) * TAU - k * 3.6;
-              const rr = 12 + k * r * 0.85;
-              g.globalAlpha = fade * (1 - k) * 0.9;
-              g.fillStyle = arm === 0 ? '#ffffff' : arm === 1 ? '#7fe9ff' : '#e08aff';
-              const s = k < 0.4 ? 3 : 2;
-              g.fillRect(Math.round(p.x + Math.cos(a) * rr), Math.round(p.y + Math.sin(a) * rr * 0.8), s + 2, s);
+      api.spinHero(0.7, '#5ff2ff');
+      api.setInvuln(0.45);
+
+      // Pulling cyclone projectile centered on Alawe
+      api.spawn({
+        x: api.player.x,
+        y: api.player.y,
+        radius: pullR * 0.72,
+        damage: tickDmg,
+        hitDelay: 0.18,
+        pierce: Infinity,
+        life: 0.62,
+        ground: true,
+        glow: '#3ef2ff',
+        update(pr, a, dt) {
+          pr.x = a.player.x;
+          pr.y = a.player.y;
+          for (const e of a.inRadius(pr.x, pr.y, pullR)) {
+            if (e.boss) continue;
+            const dx = pr.x - e.x;
+            const dy = pr.y - e.y;
+            const d = Math.hypot(dx, dy) || 1;
+            if (d > 16) {
+              // Spiral inward pull
+              const pull = 580 * dt;
+              e.kx += (dx / d) * pull - (dy / d) * pull * 0.35;
+              e.ky += (dy / d) * pull + (dx / d) * pull * 0.35;
             }
           }
         },
-      });
-      api.after(seconds, () => {
-        const p = api.player;
-        api.sfx('slam');
-        api.sfx('whip');
-        api.shake(8);
-        api.flash('#c8f8ff', 0.35);
-        shockwave(api, p.x, p.y, r, '#ffffff', '#7fe9ff', 0.5);
-        for (const e of api.inRadius(p.x, p.y, r * 0.75)) api.damage(e, abilityPower(api, 34), { knockback: 520, quiet: true });
-        crescentBurst(api, 14, abilityPower(api, 20), true);
+        draw(pr, g, a) {
+          const t = pr.age / 0.62;
+          g.globalAlpha = 0.75 * (1 - t * 0.3);
+          pixelRing(g, pr.x, pr.y, pullR * (1 - t * 0.38), '#4ef4ff', 2, 3, a.time * 10);
+          pixelRing(g, pr.x, pr.y, pullR * 0.55 * (1 - t * 0.2), '#ffffff', 1, 2, -a.time * 14);
+          // Swirling cartoon wind crescent arcs
+          for (let i = 0; i < 4; i++) {
+            const ang = a.time * 13 + (i * Math.PI) / 2;
+            g.save();
+            g.translate(pr.x, pr.y);
+            g.rotate(ang);
+            g.beginPath();
+            g.arc(0, 0, pullR * 0.46, -0.45, 0.45);
+            g.strokeStyle = '#3ef2ff';
+            g.lineWidth = 4.5;
+            g.lineCap = 'round';
+            g.stroke();
+            g.strokeStyle = '#ffffff';
+            g.lineWidth = 1.8;
+            g.stroke();
+            g.restore();
+          }
+        },
+        onExpire(_pr, a) {
+          const px = a.player.x;
+          const py = a.player.y;
+          a.sfx('whip');
+          a.shake(6);
+          a.flash('#8ef6ff', 0.24);
+          a.particles(px, py, '#5ff2ff', 32, 130);
+          for (const e of a.inRadius(px, py, burstR)) {
+            a.damage(e, burstDmg, { knockback: 210, crit: true });
+          }
+          a.effect({
+            life: 0.36,
+            draw(g, k) {
+              g.globalAlpha = 1 - k;
+              const r = 18 + burstR * k;
+              pixelRing(g, px, py, r, '#ffffff', 3);
+              pixelRing(g, px, py, r * 0.85, '#3ef2ff', 2, 2, k * 5);
+              pixelRing(g, px, py, r * 0.65, '#ff55dd', 2, 4, -k * 6);
+            },
+          });
+        },
       });
     },
   },
 
-  /* ---------------------------------------------------------------- the first five heroes */
+  /* ------------------------------------------------ Originals (Petra 5) */
   {
-    id: 'falcon_volley',
-    name: 'Falcon Volley',
-    nameAr: 'وابل الصقر',
-    description: 'Three rings of piercing bolts scatter in every direction.',
-    icon: AB_VOLLEY,
-    color: '#7fe9ff',
+    id: 'laith_sandburst',
+    name: 'Siq Sandburst',
+    nameAr: 'عاصفة السيق',
+    description: 'Blasts a rose-sandstone gale around Laith, hurling foes back and granting +30% speed for 3s.',
+    color: '#ff9a5a',
     cooldown: 11,
-    auto: { range: 130, min: 6 },
-    activate(api) {
-      for (let wave = 0; wave < 3; wave++) {
-        api.after(wave * 0.18, () => {
-          const p = api.player;
-          api.sfx('shoot');
-          api.shake(2);
-          for (let i = 0; i < 16; i++) {
-            const a = ((i + wave / 3) / 16) * TAU;
-            api.spawn({
-              x: p.x, y: p.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, angle: a, radius: 6, damage: abilityPower(api, 17),
-              knockback: 90, pierce: 6, life: 0.9, sprite: P_BOLT, glow: '#4fe6ff', critChance: 0.1 + api.stats.crit,
-            });
-          }
-        });
+    icon: vSprite(16, 16, (g) => {
+      for (const [y, w] of [[4.8, 10], [8.2, 12], [11.6, 8]] as const) {
+        g.strokeStyle = INK;
+        g.lineWidth = 3.2;
+        g.beginPath();
+        g.moveTo(2.0, y);
+        g.quadraticCurveTo(2.0 + w * 0.6, y - 2.0, 2.0 + w, y);
+        g.stroke();
+        g.strokeStyle = '#ffba7a';
+        g.lineWidth = 1.7;
+        g.stroke();
       }
-    },
-  },
-  {
-    id: 'rose_starfall',
-    name: 'Rose Starfall',
-    nameAr: 'نجوم الوردة',
-    description: 'Eighteen falling stars burst on random foes in view.',
-    icon: AB_STARS,
-    color: '#ffb0c0',
-    cooldown: 13,
-    auto: { range: 170, min: 8 },
-    activate(api) {
-      api.sfx('evolve');
-      for (let i = 0; i < 18; i++) {
-        api.after(i * 0.07, () => {
-          const t = api.randomVisible(1)[0];
-          if (!t) return;
-          const { x, y } = t;
-          const r = 26 * (1 + api.stats.area);
-          api.effect({
-            life: 0.22,
-            draw: (g, k) => {
-              g.fillStyle = i % 2 ? '#ffd34d' : '#ff9ab8';
-              g.globalAlpha = 1 - k;
-              g.fillRect(Math.round(x) - 2, Math.round(y) - 150, 4, 150);
-              g.fillStyle = '#ffffff';
-              g.fillRect(Math.round(x) - 1, Math.round(y) - 150, 2, 150);
-            },
-          });
-          ringFx(api, x, y, r, '#ffd0dc');
-          for (const e of api.inRadius(x, y, r)) api.damage(e, abilityPower(api, 19), { knockback: 60 });
-          api.sfx('zap');
-        });
-      }
-    },
-  },
-  {
-    id: 'khazneh_bulwark',
-    name: 'Khazneh Bulwark',
-    nameAr: 'درع الخزنة',
-    description: 'Clears nearby shots, shoves foes away, absorbs 2 hits and grants +6 armor for 6s.',
-    icon: AB_BULWARK,
-    color: '#ffce54',
-    cooldown: 14,
-    auto: { range: 80, min: 6 },
-    activate(api) {
-      const { x, y } = api.player;
-      const r = 100 * (1 + api.stats.area);
-      api.sfx('ward');
-      api.shake(5);
-      api.clearShotsNear(x, y, r * 1.4);
-      shockwave(api, x, y, r, '#ffe9a0', '#c78a1a');
-      for (const e of api.inRadius(x, y, r)) api.damage(e, abilityPower(api, 22), { knockback: 380, quiet: true });
-      api.wards = Math.min(5, api.wards + 2);
-      api.addBuff('bulwark', 6, { armor: 6, knockResist: 1 }, '#ffce54');
-    },
-  },
-  {
-    id: 'canyon_tempest',
-    name: 'Canyon Tempest',
-    nameAr: 'عاصفة الوادي',
-    description: 'Lightning strikes 14 foes while the storm carries him: +35% speed for 4s.',
-    icon: AB_TEMPEST,
-    color: '#ffe95a',
-    cooldown: 12,
-    auto: { range: 170, min: 7 },
-    activate(api) {
-      api.addBuff('tempest', 4, { moveSpeed: 0.35, evasion: 0.2 }, '#ffe95a');
-      api.shake(4);
-      const strike = (e: Enemy) => {
-        if (!e.active) return;
-        lightningFx(api, e.x + range(-18, 18), e.y - 150, e.x, e.y, '#ffe95a', 4);
-        for (const n of api.inRadius(e.x, e.y, 24)) api.damage(n, abilityPower(api, 21), { knockback: 50 });
-        api.sfx('zap');
-      };
-      api.randomVisible(14).forEach((e, i) => api.after(i * 0.06, () => strike(e)));
-    },
-  },
-  {
-    id: 'brass_inferno',
-    name: 'Brass Inferno',
-    nameAr: 'لهيب النحاس',
-    description: 'A ring of eight oil fires erupts around him and burns for 4s.',
-    icon: AB_INFERNO,
-    color: '#ff8a2a',
-    cooldown: 14,
-    auto: { range: 100, min: 6 },
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 100),
     activate(api) {
       const p = api.player;
-      const area = 1 + api.stats.area;
-      api.sfx('bomb');
+      const r = 95 * (1 + api.stats.area * 0.4);
+      api.sfx('vortex');
       api.shake(4);
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * TAU;
-        const seed = Math.floor(api.rand() * 1e9);
+      api.addBuff('sandburst', 3, { moveSpeed: 0.3 }, '#ffaa6a');
+      api.particles(p.x, p.y, '#ffaa6a', 24, 110);
+      for (const e of api.inRadius(p.x, p.y, r)) api.damage(e, 32 * (1 + api.stats.might), { knockback: 260 });
+      const sx = p.x;
+      const sy = p.y;
+      api.effect({
+        life: 0.35,
+        draw(g, t) {
+          g.globalAlpha = 1 - t;
+          pixelRing(g, sx, sy, 10 + r * t, '#ffd9a8', 2);
+        },
+      });
+    },
+  },
+  {
+    id: 'salma_starburst',
+    name: 'Rose Nova',
+    nameAr: 'نجمة الورد',
+    description: 'Unleashes 10 homing starlight bolts and refreshes 25% of weapon cooldowns.',
+    color: '#ffd34d',
+    cooldown: 13,
+    icon: vSprite(16, 16, (g) => {
+      starPath(g, 8, 8, 6.8, 2.6, 6, 0);
+      inkFill(g, '#ffd34d', 1.1);
+      celEllipse(g, 8, 8, 2.6, 2.6, '#ff5a9a', '#a01850', '#ffffff', 0.75, INK);
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 150),
+    activate(api) {
+      const p = api.player;
+      const dmg = 34 * (1 + api.stats.might);
+      api.sfx('nova');
+      api.reduceWeaponTimers(0.25);
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * TAU;
         api.spawn({
-          x: p.x + Math.cos(a) * 54 * area, y: p.y + Math.sin(a) * 46 * area, radius: 25 * area,
-          damage: abilityPower(api, 7) * (1 + api.stats.burn), pierce: Infinity, hitDelay: 0.35, life: 4 * (1 + api.stats.duration),
-          ground: true, glow: '#ff6a1a',
-          draw: (pr, g, a2) => drawFlames(g, pr.x, pr.y, pr.radius, a2.time, ['#fff2a8', '#ff8a2a', '#a8261c'], seed, Math.min(1, pr.life * 2.5, pr.age * 8)),
+          x: p.x,
+          y: p.y,
+          vx: Math.cos(a) * 190,
+          vy: Math.sin(a) * 190,
+          radius: 5,
+          damage: dmg,
+          pierce: 3,
+          knockback: 45,
+          life: 1.3,
+          sprite: P_STAR,
+          glow: '#ffd34d',
+          update(pr, g, dt) {
+            const target = g.nearest(pr.x, pr.y, 1, 140)[0];
+            if (target) {
+              const want = Math.atan2(target.y - pr.y, target.x - pr.x);
+              let ang = Math.atan2(pr.vy, pr.vx);
+              let diff = Math.atan2(Math.sin(want - ang), Math.cos(want - ang));
+              ang += Math.max(-8 * dt, Math.min(8 * dt, diff));
+              pr.vx = Math.cos(ang) * 195;
+              pr.vy = Math.sin(ang) * 195;
+            }
+          },
+        });
+      }
+    },
+  },
+  {
+    id: 'qais_bastion',
+    name: 'Khazneh Bastion',
+    nameAr: 'حصن الخزنة',
+    description: 'Raises a stone-gold barrier (absorbs 2 hits) and slams nearby foes back.',
+    color: '#ffce54',
+    cooldown: 15,
+    icon: vSprite(16, 16, (g) => {
+      g.beginPath();
+      g.moveTo(8, 1.6);
+      g.lineTo(13.8, 4.2);
+      g.quadraticCurveTo(13.6, 11.4, 8, 14.6);
+      g.quadraticCurveTo(2.4, 11.4, 2.2, 4.2);
+      g.closePath();
+      inkFill(g, '#ffd34d', 1.15);
+      celEllipse(g, 8, 7.6, 2.6, 2.6, '#c91f2a', '#70101c', '#ff9aa0', 0.8, INK);
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 90),
+    activate(api) {
+      const p = api.player;
+      api.sfx('ward');
+      api.shake(4);
+      api.addShield(2, 3);
+      api.callout(p.x, p.y - 16, 'BASTION!', 'gold');
+      const r = 85 * (1 + api.stats.area * 0.3);
+      for (const e of api.inRadius(p.x, p.y, r)) api.damage(e, 36 * (1 + api.stats.might), { knockback: 240 });
+      const sx = p.x;
+      const sy = p.y;
+      api.effect({
+        life: 0.38,
+        draw(g, t) {
+          g.globalAlpha = 1 - t;
+          pixelRing(g, sx, sy, 12 + r * t, '#ffd34d', 3);
+        },
+      });
+    },
+  },
+  {
+    id: 'rami_squall',
+    name: 'Canyon Surge',
+    nameAr: 'اندفاع الوادي',
+    description: 'Calls 5 lightning bolts onto foes and grants 3.5s sprint & pickup boost.',
+    color: '#ffe95a',
+    cooldown: 10,
+    icon: vSprite(16, 16, (g) => {
+      g.beginPath();
+      g.moveTo(10.2, 1.6);
+      g.lineTo(4.0, 8.2);
+      g.lineTo(8.2, 8.2);
+      g.lineTo(5.8, 14.6);
+      g.lineTo(12.2, 7.4);
+      g.lineTo(8.0, 7.4);
+      g.closePath();
+      inkFill(g, '#ffe95a', 1.1);
+      g.strokeStyle = '#4ef4ff';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.arc(8, 8, 6.4, 0.3, 2.5);
+      g.stroke();
+    }),
+    shouldAutoCast: (api) => api.randomVisible(1).length > 0,
+    activate(api) {
+      const targets = api.randomVisible(5);
+      const dmg = 45 * (1 + api.stats.might);
+      api.addBuff('surge', 3.5, { moveSpeed: 0.3, magnet: 0.6 }, '#4ef4ff');
+      api.sfx('zap');
+      targets.forEach((t: Enemy, i) => {
+        api.after(i * 0.06, () => {
+          if (!t.active) return;
+          const seed = Math.floor(api.rand() * 1e9);
+          api.effect({
+            life: 0.2,
+            draw(g, k) {
+              g.globalAlpha = 1 - k;
+              drawLightning(g, t.x + range(-14, 14), t.y - 140, t.x, t.y, '#ffe95a', seed, 3);
+            },
+          });
+          api.damage(t, dmg, { knockback: 60, crit: true });
+          api.sfx('zap');
+        });
+      });
+    },
+  },
+  {
+    id: 'zaid_ignis',
+    name: "Alchemist's Ignis",
+    nameAr: 'لهيب الخيميائي',
+    description: 'Hurls 4 volatile oil flasks in a cross around Zaid, erupting into scorching fire zones.',
+    color: '#ff7a2a',
+    cooldown: 14,
+    icon: vSprite(16, 16, (g) => {
+      flameTongue(g, 8, 14.4, 8.8, 12.6, '#ff5a1a', '#fff0a0', 0, 1.1);
+      flameTongue(g, 8, 14.2, 4.4, 6.8, '#ffd34d', '#ffffff', 0, 0);
+    }),
+    shouldAutoCast: (api) => nearEnemy(api, 130),
+    activate(api) {
+      const p = api.player;
+      const area = 1 + api.stats.area * 0.5;
+      const dmg = 16 * (1 + api.stats.might) * (1 + api.stats.burn);
+      api.sfx('burn');
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * TAU + Math.PI / 4;
+        const tx = p.x + Math.cos(a) * 44;
+        const ty = p.y + Math.sin(a) * 44;
+        const seed = Math.floor(api.rand() * 1e9);
+        api.particles(tx, ty, '#ff8a2a', 8, 55);
+        api.spawn({
+          x: tx,
+          y: ty,
+          radius: 26 * area,
+          damage: dmg,
+          pierce: Infinity,
+          hitDelay: 0.32,
+          life: 3.4,
+          ground: true,
+          glow: '#ff6a1a',
+          sprite: P_FLASK,
+          draw(pr, g, gApi) {
+            const fade = Math.min(1, pr.life * 2.5, pr.age * 8);
+            drawFlames(g, pr.x, pr.y, pr.radius, gApi.time, ['#fff2a8', '#ff8a2a', '#a8261c'], seed, fade);
+          },
         });
       }
     },

@@ -1,9 +1,14 @@
-/** Fixed-size pools for particles and floating damage numbers (no per-frame allocations). */
-import { drawPixelText, measurePixelText } from '../art/pixelFont';
+/**
+ * Fixed-size pools for smooth cartoon particles and crisp outlined cartoon damage numbers / callouts.
+ * Pre-renders floating numbers & callouts to HD offscreen sprites so drawing stays fast in big hordes.
+ */
+import { INK } from '../art/cartoon';
 import { ctx2d, makeCanvas } from '../art/sprites';
+import { TAU } from '../util';
 
 interface Particle {
   life: number;
+  maxLife: number;
   x: number;
   y: number;
   vx: number;
@@ -13,22 +18,25 @@ interface Particle {
 }
 
 export class Particles {
-  private items: Particle[] = Array.from({ length: 520 }, () => ({ life: 0, x: 0, y: 0, vx: 0, vy: 0, color: '#fff', size: 1 }));
+  private items: Particle[] = Array.from({ length: 520 }, () => ({
+    life: 0, maxLife: 0.4, x: 0, y: 0, vx: 0, vy: 0, color: '#fff', size: 1.5,
+  }));
   private cursor = 0;
 
   emit(x: number, y: number, color: string, count: number, speed = 60) {
     for (let i = 0; i < count; i++) {
       const p = this.items[this.cursor];
       this.cursor = (this.cursor + 1) % this.items.length;
-      const a = Math.random() * Math.PI * 2;
+      const a = Math.random() * TAU;
       const v = speed * (0.3 + Math.random() * 0.8);
       p.x = x;
       p.y = y;
       p.vx = Math.cos(a) * v;
       p.vy = Math.sin(a) * v;
-      p.life = 0.22 + Math.random() * 0.35;
-      p.color = Math.random() < 0.18 ? '#ffffff' : color;
-      p.size = Math.random() < 0.3 ? 2 : 1;
+      p.maxLife = 0.24 + Math.random() * 0.34;
+      p.life = p.maxLife;
+      p.color = Math.random() < 0.22 ? '#ffffff' : color;
+      p.size = 1.2 + Math.random() * 1.4;
     }
   }
 
@@ -47,30 +55,74 @@ export class Particles {
   draw(g: CanvasRenderingContext2D) {
     for (const p of this.items) {
       if (p.life <= 0) continue;
+      const k = Math.max(0, p.life / p.maxLife);
+      const r = Math.max(0.6, p.size * (0.45 + 0.55 * k));
+      g.globalAlpha = Math.min(1, k * 1.4);
       g.fillStyle = p.color;
-      g.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      g.beginPath();
+      g.arc(p.x, p.y, r, 0, TAU);
+      g.fill();
     }
+    g.globalAlpha = 1;
   }
 }
 
-export type NumberKind = 'hit' | 'crit' | 'hurt' | 'heal' | 'dodge';
+export type NumberKind = 'hit' | 'crit' | 'hurt' | 'heal' | 'cyan' | 'gold' | 'red' | 'green';
 
-const NUMBER_COLORS: Record<NumberKind, string> = { hit: '#ffffff', crit: '#ffd23a', hurt: '#ff4a5a', heal: '#5aff8a', dodge: '#7ff6ff' };
-const textCache = new Map<string, HTMLCanvasElement>();
+const NUMBER_COLORS: Record<NumberKind, string> = {
+  hit: '#ffffff',
+  crit: '#ffd84a',
+  hurt: '#ff4e62',
+  heal: '#5aff96',
+  cyan: '#7dfcff',
+  gold: '#ffd84a',
+  red: '#ff5e6e',
+  green: '#5aff9a',
+};
 
-function numberSprite(text: string, kind: NumberKind): HTMLCanvasElement {
-  const key = kind + text;
-  let c = textCache.get(key);
-  if (!c) {
-    const scale = kind === 'crit' ? 2 : 1;
-    c = makeCanvas(measurePixelText(text, scale) + 2, 7 * scale + 2);
+const FONT_STACK = "'Trebuchet MS', 'Segoe UI', system-ui, -apple-system, sans-serif";
+const NUM_RES = 3;
+
+interface CachedText {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+
+const textCache = new Map<string, CachedText>();
+
+function numberSprite(text: string, kind: NumberKind): CachedText {
+  const key = kind + '|' + text;
+  let cached = textCache.get(key);
+  if (!cached) {
+    const big = kind === 'crit' || kind === 'gold' || kind === 'cyan';
+    const fontSize = kind === 'crit' ? 11 : big ? 9.5 : 8;
+    const pad = 4;
+    const probe = makeCanvas(1, 1);
+    const pg = ctx2d(probe);
+    pg.font = `900 ${fontSize * NUM_RES}px ${FONT_STACK}`;
+    const tw = Math.ceil(pg.measureText(text).width / NUM_RES);
+    const w = tw + pad * 2;
+    const h = Math.ceil(fontSize * 1.35) + pad * 2;
+    const c = makeCanvas(w * NUM_RES, h * NUM_RES);
     const g = ctx2d(c);
-    for (const [ox, oy] of [[0, 1], [2, 1], [1, 0], [1, 2], [2, 2]]) drawPixelText(g, text, ox, oy, '#120614', scale);
-    drawPixelText(g, text, 1, 1, NUMBER_COLORS[kind], scale);
+    g.scale(NUM_RES, NUM_RES);
+    g.font = `900 ${fontSize}px ${FONT_STACK}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    // Crisp dark cartoon comic outline + warm shadow offset
+    g.strokeStyle = INK;
+    g.lineWidth = kind === 'crit' ? 3.2 : 2.6;
+    g.strokeText(text, w / 2, h / 2 + 0.6);
+    g.fillStyle = NUMBER_COLORS[kind];
+    g.fillText(text, w / 2, h / 2);
     if (textCache.size > 700) textCache.clear();
-    textCache.set(key, c);
+    cached = { canvas: c, w, h };
+    textCache.set(key, cached);
   }
-  return c;
+  return cached;
 }
 
 interface FloatingNumber {
@@ -78,7 +130,7 @@ interface FloatingNumber {
   x: number;
   y: number;
   vy: number;
-  img: HTMLCanvasElement | null;
+  img: CachedText | null;
 }
 
 export class DamageNumbers {
@@ -86,17 +138,25 @@ export class DamageNumbers {
   private cursor = 0;
 
   add(x: number, y: number, value: number, kind: NumberKind) {
-    this.addText(x, y, kind === 'heal' ? `+${Math.round(value)}` : String(Math.round(value)), kind);
-  }
-
-  addText(x: number, y: number, text: string, kind: NumberKind) {
     const n = this.items[this.cursor];
     this.cursor = (this.cursor + 1) % this.items.length;
+    const text = kind === 'heal' ? `+${Math.round(value)}` : String(Math.round(value));
     n.img = numberSprite(text, kind);
     n.x = x + (Math.random() * 8 - 4);
     n.y = y;
     n.vy = kind === 'crit' ? -46 : -34;
     n.life = kind === 'crit' ? 0.8 : 0.55;
+  }
+
+  /** Floating word callout ("DODGE!", "WARD!", "FURY!"…). */
+  addText(x: number, y: number, text: string, kind: NumberKind = 'cyan') {
+    const n = this.items[this.cursor];
+    this.cursor = (this.cursor + 1) % this.items.length;
+    n.img = numberSprite(text, kind);
+    n.x = x;
+    n.y = y;
+    n.vy = -38;
+    n.life = 0.85;
   }
 
   update(dt: number) {
@@ -112,7 +172,7 @@ export class DamageNumbers {
     for (const n of this.items) {
       if (n.life <= 0 || !n.img) continue;
       g.globalAlpha = Math.min(1, n.life * 4);
-      g.drawImage(n.img, Math.round(n.x - n.img.width / 2), Math.round(n.y - n.img.height / 2));
+      g.drawImage(n.img.canvas, n.x - n.img.w / 2, n.y - n.img.h / 2, n.img.w, n.img.h);
     }
     g.globalAlpha = 1;
   }

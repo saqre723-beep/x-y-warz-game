@@ -3,7 +3,6 @@
  * touched, so the game can be played one-handed.
  */
 import type { Settings } from '../meta/save';
-import type { ActionId } from '../types';
 
 export interface JoystickState {
   active: boolean;
@@ -20,10 +19,6 @@ const MOVE_KEYS: Record<string, [number, number]> = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
 
-const ACTION_KEYS: Record<string, ActionId> = {
-  KeyQ: 'special', Space: 'special', ShiftLeft: 'dash', ShiftRight: 'dash', KeyE: 'overdrive',
-};
-
 export class Input {
   readonly joystick: JoystickState = { active: false, ox: 0, oy: 0, x: 0, y: 0, radius: 44 };
   private jx = 0;
@@ -34,7 +29,11 @@ export class Input {
   private readonly el: HTMLElement;
   private readonly settings: () => Settings;
 
-  constructor(el: HTMLElement, settings: () => Settings, onPauseKey: () => void, onAction: (a: ActionId) => void) {
+  constructor(
+    el: HTMLElement,
+    settings: () => Settings,
+    actions: { onPause: () => void; onSpecial: () => void; onDash: () => void; onOverdrive: () => void },
+  ) {
     this.el = el;
     this.settings = settings;
     const on = <K extends keyof WindowEventMap>(
@@ -51,12 +50,11 @@ export class Input {
         this.keys.add(e.code);
         if (e.code.startsWith('Arrow')) e.preventDefault();
       }
-      const action = ACTION_KEYS[e.code];
-      if (action) {
-        if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
-        if (!e.repeat) onAction(action);
-      }
-      if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) onPauseKey();
+      if (e.repeat) return;
+      if (e.code === 'Escape' || e.code === 'KeyP') actions.onPause();
+      else if (e.code === 'KeyQ' || e.code === 'Space') actions.onSpecial();
+      else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') actions.onDash();
+      else if (e.code === 'KeyE') actions.onOverdrive();
     });
     on(window, 'keyup', (e) => this.keys.delete(e.code));
     on(window, 'blur', () => {

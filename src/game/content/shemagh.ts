@@ -102,27 +102,6 @@ export const SHEMAGH_STYLES: Record<string, ShemaghStyle> = {
     ],
     tails: [{ x: 4, y: 9, length: 8, width: 3 }],
   },
-  /** Short cap of cloth with two extra-long, light tails (small, fast heroes). */
-  scout: {
-    rows: [
-      '.....wwwwww.....',
-      '....wwwwwwww....',
-      '...AAaAAAaAAA...',
-      '...wwwwwwwwww...',
-      '...AAAaAAAaAA...',
-      '..wwwwwwwwwwww..',
-      '..swwkkkkkkkww..',
-      '..swwkkekkekww..',
-      '..swwkkkkkkkww..',
-      '..swwwkkkkkwww..',
-      '..sswwwkkkwww...',
-      '...fsfwwwwf.....',
-    ],
-    tails: [
-      { x: 3, y: 8, length: 25, width: 3 },
-      { x: 2, y: 10, length: 19, width: 3 },
-    ],
-  },
   /** Classic drape with brass goggles over the eyes. */
   goggles: {
     rows: [
@@ -142,5 +121,49 @@ export const SHEMAGH_STYLES: Record<string, ShemaghStyle> = {
       '...f.sfwfwf.....',
     ],
     tails: [{ x: 3, y: 9, length: 11, width: 4 }],
+  },
+  /** Tightly knotted vanguard wrap: sturdy double agal, open face for mustache/beard, brisk knot tail. */
+  knotted: {
+    rows: [
+      '.....wwwwww.....',
+      '....wwwwwwww....',
+      '...AAAAAAAAAA...',
+      '...AaAAaAAaAA...',
+      '...wwwwwwwwww...',
+      '..wAAAAAAAAAAw..',
+      '..swwkkkkkkkww..',
+      '..swwkkekkekww..',
+      '..swwkkkkkkkww..',
+      '..sswkkkkkkkww..',
+      '..ssswwwwwwww...',
+      '...ffwwwwwwff...',
+    ],
+    tails: [
+      { x: 3, y: 9, length: 9, width: 3 },
+      { x: 13, y: 10, length: 6, width: 2 },
+    ],
+  },
+  /** Grand oversized draped shemagh with thick commanding double black agal and broad shoulder drape. */
+  imperial: {
+    rows: [
+      '....wwwwwwww....',
+      '...wwwwwwwwww...',
+      '..AAAAAAAAAAAA..',
+      '..AaAAAaaAAAaA..',
+      '..wwwwwwwwwwww..',
+      '..AAAAAAAAAAAA..',
+      '..AaAAAaaAAAaA..',
+      '.swwkkkkkkkkww..',
+      '.swwkekkekkkww..',
+      '.swwkkkkkkkkww..',
+      'sswwwkkkkkkwwww.',
+      'ssswwwwwwwwwwww.',
+      'fsfswwwwwwwwwws.',
+      '.f.f.sfwfwfwf...',
+    ],
+    tails: [
+      { x: 2, y: 10, length: 14, width: 5 },
+      { x: 14, y: 11, length: 10, width: 3 },
+    ],
   },
 };
